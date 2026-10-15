@@ -48,6 +48,13 @@ const likert = (name, q) => `<label>${q}</label><div class="likert">${[1, 2, 3, 
   `<label><input type="radio" name="${name}" value="${v}"><span>${v}</span></label>`).join('')}</div><p class="muted">1 전혀 아니다 · 5 매우 그렇다</p>`;
 const picked = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
 
+// 시작 등록: 제출이 없는 세션을 중도 이탈로 센다. 실패하면 2초 간격으로 다시 보내고, 게임 진행은 막지 않는다.
+function registerStart(body, tries = 3) {
+  fetch(`${API}/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body })
+    .then((r) => { if (!r.ok) throw new Error(`status ${r.status}`); })
+    .catch((e) => (tries > 1 ? setTimeout(() => registerStart(body, tries - 1), 2000) : console.warn('start not recorded', e)));
+}
+
 function intro() {
   panel.innerHTML = `
     <h1>로봇 경로 고르기</h1>
@@ -64,10 +71,7 @@ function intro() {
     if (!$('age').value || !$('exp').value) { $('err').textContent = '나이대와 로봇 경험을 골라 주세요. 답하기 싫으면 "답하지 않음"을 고르면 됩니다.'; return; }
     Object.assign(S, { nickname: nick, age_range: $('age').value, robot_exp: $('exp').value });
     S.timestamps.start = now();
-    // 시작 등록: 제출이 없는 세션을 중도 이탈로 센다. 실패해도 게임은 계속한다.
-    if (!DRY_RUN) fetch(`${API}/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, study_version: STUDY_VERSION, data_version: data.version, is_test: IS_TEST, t_start: S.timestamps.start }) })
-      .catch((e) => console.warn('start not recorded', e));
+    if (!DRY_RUN) registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, study_version: STUDY_VERSION, data_version: data.version, is_test: IS_TEST, t_start: S.timestamps.start }));
     practice();
   };
 }
