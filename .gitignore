@@ -1,0 +1,40 @@
+# 의존성과 빌드 결과
+node_modules/
+dist/
+build/
+.vercel/
+.netlify/
+.cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# 비밀 정보: DB 연결 문자열 등은 환경 변수로만 둔다 (키 이름은 .env.example 에)
+.env
+.env.*
+!.env.example
+
+# 참가자 응답 원자료와 내보낸 데이터는 저장소에 올리지 않는다
+data/raw/
+data/export/
+
+# Blender 백업
+*.blend1
+*.blend@
+
+# 로그
+*.log
+npm-debug.log*
+
+# OS, 에디터
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
