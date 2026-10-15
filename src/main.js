@@ -1,6 +1,6 @@
 // 게임 진행: 시작 → 연습 1구간 → 방문 순서 → 구간마다 경로 선택 → 설문 → 제출 → 성향 결과
 import { createScene } from './scene.js';
-import { STUDY_VERSION, CONDITIONS, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS } from '../lib/config.js';
+import { STUDY_VERSION, CONDITIONS, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS, MAX_PLAYS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
 import { validateSubmission } from '../lib/validate.js';
 
@@ -78,7 +78,7 @@ function choose({ title, sub, cands, from }, done) {
     const c = cands[perm[k]];
     return `<div class="card" data-id="${s.cand_id}"><div class="head"><span class="swatch" style="background:${s.color}"></span>경로 ${s.label}</div>
       <div class="nums">${METRICS.map((m) => `<div>${m.label}<b>${c[m.key]}${m.unit}</b></div>`).join('')}</div></div>`;
-  }).join('') + `<p class="muted">카드를 누르면 로봇이 그 경로로 움직입니다. 여러 번 봐도 됩니다.</p><button class="primary" id="ok" disabled>이 경로로 결정</button>`;
+  }).join('') + `<p class="muted" id="hint">카드를 누르면 로봇이 그 경로로 움직입니다. 여러 번 봐도 됩니다.</p><button class="primary" id="ok" disabled>이 경로로 결정</button>`;
   const t_shown = now(), full = {}, play_events = [];   // play_events: 카드를 눌러 재생한 순서와 시각
   let chosen = null;
   const stopPlay = (t) => { const last = play_events[play_events.length - 1]; if (last && last.t_end == null) last.t_end = t; };
@@ -89,6 +89,11 @@ function choose({ title, sub, cands, from }, done) {
       $('ok').disabled = false;
       const c = cands.find((x) => x.id === chosen), id = chosen, t = now();
       stopPlay(t);
+      if (play_events.length >= MAX_PLAYS) {   // 기록 한도를 넘으면 고르기만 하고 재생하지 않는다(서버 검사와 같은 한도)
+        view.stop(); view.highlight(id); view.setTip(from);
+        $('hint').textContent = '재생을 많이 해서 더는 재생하지 않아요. 카드를 눌러 고른 뒤 결정해 주세요.';
+        return;
+      }
       const ev = { cand_id: id, t_start: t, t_end: null };
       play_events.push(ev);
       view.highlight(id); view.setTip(from);
