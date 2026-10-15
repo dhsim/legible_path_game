@@ -97,7 +97,7 @@ function choose({ title, sub, cands, from }, done) {
   });
   $('ok').onclick = () => {
     const t_confirm = now();
-    stopPlay(t_confirm);
+    stopPlay(t_confirm); view.stop();
     const playing_ms = play_events.reduce((a, e) => a + (e.t_end - e.t_start), 0);
     // 고르는 데 걸린 시간에서 경로 재생 시간은 뺀다(GUIDELINES 4절)
     done({ shown, chosen, t_shown, t_confirm, decision_ms: Math.max(0, t_confirm - t_shown - playing_ms), play_events, played_full: !!full[chosen] });

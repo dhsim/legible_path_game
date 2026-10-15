@@ -114,6 +114,8 @@ export function createScene(container, data, opts = {}) {
     };
     setTimeout(finish, seconds * 1000 + 300);
   }
+  // 재생 중단: 남은 프레임과 완료 콜백을 무효로 한다(화면을 넘길 때 이전 재생이 팔을 끌고 가지 않게)
+  function stop() { current = null; anim = null; }
 
   // 목적지 누르기
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -139,5 +141,5 @@ export function createScene(container, data, opts = {}) {
     controls.update(); renderer.render(scene, camera);
   });
 
-  return { setTip, markOrder, showCandidates, highlight, play };
+  return { setTip, markOrder, showCandidates, highlight, play, stop };
 }
