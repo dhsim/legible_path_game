@@ -1,0 +1,216 @@
+// 게임 진행: 시작 → 연습 1구간 → 방문 순서 → 구간마다 경로 선택 → 설문 → 제출 → 성향 결과
+import { createScene } from './scene.js';
+import { STUDY_VERSION, CONDITIONS, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS } from '../lib/config.js';
+import { tendency } from '../lib/scoring.js';
+import { validateSubmission } from '../lib/validate.js';
+
+const API_URL = import.meta.env.VITE_API_URL || '/api/submit';
+const qs = new URLSearchParams(location.search);
+const DRY_RUN = qs.has('dryrun');               // 저장하지 않고 화면만 시험
+const IS_TEST = DRY_RUN || qs.has('test');      // 분석에서 뺄 시험 응답 표시
+const COLORS = ['#e4572e', '#2a9d8f', '#3a6ea5'];
+const LABELS = ['A', 'B', 'C'];
+const GOAL_NAMES = ['가', '나', '다', '라', '마', '바', '사'];
+
+const panel = document.getElementById('panel');
+const now = () => Date.now();
+const uid = () => crypto.randomUUID();
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const shuffle = (a) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+const $ = (id) => document.getElementById(id);
+
+function browserId() {
+  try {
+    let id = localStorage.getItem('lpg_browser_id');
+    if (!id) { id = uid(); localStorage.setItem('lpg_browser_id', id); }
+    return id;
+  } catch { return `no-storage-${uid()}`; }
+}
+
+const S = { submission_id: uid(), session_id: uid(), browser_id: browserId(), condition: CONDITIONS[0], order: [], segments: [], timestamps: {}, hidden_ms: 0 };
+let frozen = null;   // 처음 제출한 내용. 재시도 때 그대로 다시 보낸다
+let hiddenAt = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = now();
+  else if (hiddenAt) { S.hidden_ms += now() - hiddenAt; hiddenAt = null; }
+});
+
+const data = await fetch('/data/paths.json').then((r) => r.json());
+data.goals.forEach((g, i) => { g.name = GOAL_NAMES[i]; });
+const goalName = (id) => (id === 'start' ? '출발 위치' : data.goals.find((g) => g.id === id).name);
+const goalPos = (id) => (id === 'start' ? data.start : data.goals.find((g) => g.id === id).pos);
+let goalTap = null;
+const view = createScene($('view'), data, { onGoalTap: () => goalTap });
+
+const options = (list) => list.map((x) => `<option>${esc(x)}</option>`).join('');
+const radios = (name, list) => list.map((x) => `<label class="choice"><input type="radio" name="${name}" value="${esc(x)}"> ${esc(x)}</label>`).join('');
+const likert = (name, q) => `<label>${q}</label><div class="likert">${[1, 2, 3, 4, 5].map((v) =>
+  `<label><input type="radio" name="${name}" value="${v}"><span>${v}</span></label>`).join('')}</div><p class="muted">1 전혀 아니다 · 5 매우 그렇다</p>`;
+const picked = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+
+function intro() {
+  panel.innerHTML = `
+    <h1>로봇 경로 고르기</h1>
+    <p>로봇 팔이 목적지 ${data.goals.length}곳을 들르는 순서를 정하고, 목적지 사이를 어떤 경로로 갈지 골라 주세요. 약 3분 걸립니다.</p>
+    <p class="note">HRI 수업 연구 설문입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 닉네임, 나이대, 로봇 경험, 고른 경로와 답, 걸린 시간을 저장합니다. 이름이나 연락처는 쓰지 마세요.${IS_TEST ? ' (시험 모드)' : ''}</p>
+    <label for="nick">닉네임 (실명 말고)</label><input id="nick" type="text" maxlength="20" autocomplete="off">
+    <label for="age">나이대</label><select id="age">${options(AGE_RANGES)}</select>
+    <label for="exp">로봇을 다뤄 본 경험</label><select id="exp">${options(ROBOT_EXP)}</select>
+    <p id="err" class="error"></p>
+    <button class="primary" id="go">시작</button>`;
+  $('go').onclick = () => {
+    const nick = $('nick').value.trim();
+    if (!nick || nick.length > 20) { $('err').textContent = '닉네임을 1~20자로 적어 주세요.'; return; }
+    Object.assign(S, { nickname: nick, age_range: $('age').value, robot_exp: $('exp').value });
+    S.timestamps.start = now();
+    practice();
+  };
+}
+
+// 후보 카드 화면. 이름(A/B/C), 색, 위치는 참가자마다 섞는다.
+function choose({ title, sub, cands, from }, done) {
+  view.setTip(from);
+  const perm = shuffle(cands.map((_, i) => i)), colors = shuffle(COLORS);
+  const shown = perm.map((ci, pos) => ({ cand_id: cands[ci].id, label: LABELS[pos], color: colors[pos], pos }));
+  view.showCandidates(shown.map((s, k) => ({ id: s.cand_id, points: cands[perm[k]].points, color: s.color })));
+  view.highlight(null);
+  panel.innerHTML = `<h2>${title}</h2><p class="muted">${sub}</p>` + shown.map((s, k) => {
+    const c = cands[perm[k]];
+    return `<div class="card" data-id="${s.cand_id}"><div class="head"><span class="swatch" style="background:${s.color}"></span>경로 ${s.label}</div>
+      <div class="nums">${METRICS.map((m) => `<div>${m.label}<b>${c[m.key]}${m.unit}</b></div>`).join('')}</div></div>`;
+  }).join('') + `<p class="muted">카드를 누르면 로봇이 그 경로로 움직입니다. 여러 번 봐도 됩니다.</p><button class="primary" id="ok" disabled>이 경로로 결정</button>`;
+  const t_shown = now(), full = {}, play_events = [];   // play_events: 카드를 눌러 재생한 순서와 시각
+  let chosen = null;
+  const stopPlay = (t) => { const last = play_events[play_events.length - 1]; if (last && last.t_end == null) last.t_end = t; };
+  panel.querySelectorAll('.card').forEach((el) => {
+    el.onclick = () => {
+      chosen = el.dataset.id;
+      panel.querySelectorAll('.card').forEach((x) => x.classList.toggle('selected', x === el));
+      $('ok').disabled = false;
+      const c = cands.find((x) => x.id === chosen), id = chosen, t = now();
+      stopPlay(t);
+      const ev = { cand_id: id, t_start: t, t_end: null };
+      play_events.push(ev);
+      view.highlight(id); view.setTip(from);
+      view.play(c.points, c.time_s, () => { full[id] = true; if (ev.t_end == null) ev.t_end = now(); });
+    };
+  });
+  $('ok').onclick = () => {
+    const t_confirm = now();
+    stopPlay(t_confirm);
+    const playing_ms = play_events.reduce((a, e) => a + (e.t_end - e.t_start), 0);
+    // 고르는 데 걸린 시간에서 경로 재생 시간은 뺀다(GUIDELINES 4절)
+    done({ shown, chosen, t_shown, t_confirm, decision_ms: Math.max(0, t_confirm - t_shown - playing_ms), play_events, played_full: !!full[chosen] });
+  };
+}
+
+function practice() {
+  const p = data.practice;
+  choose({ title: '연습', sub: '조작에 익숙해지기 위한 연습입니다. 이 선택은 결과에 들어가지 않습니다.', cands: p.candidates, from: p.from }, (r) => {
+    S.practice = { phase: 'practice', ...r };   // 연습은 결과 점수에 넣지 않지만 표시 배정과 시간은 남긴다
+    view.setTip(data.start); order();
+  });
+}
+
+function order() {
+  S.order = []; view.showCandidates([]); view.markOrder([]);
+  const render = () => {
+    panel.innerHTML = `<h2>방문 순서 정하기</h2>
+      <p class="muted">로봇이 들를 순서대로 목적지 ${data.goals.length}곳을 눌러 주세요. 위 화면의 점을 눌러도 됩니다.</p>
+      <div class="row">${data.goals.map((g) => {
+        const k = S.order.indexOf(g.id);
+        return `<button class="goal-btn ${k >= 0 ? 'picked' : ''}" data-id="${g.id}">${g.name}${k >= 0 ? ` (${k + 1}번째)` : ''}</button>`;
+      }).join('')}</div>
+      <div class="row" style="margin-top:8px"><button id="reset">다시 고르기</button></div>
+      <button class="primary" id="ok" ${S.order.length === data.goals.length ? '' : 'disabled'}>순서 확정</button>`;
+    panel.querySelectorAll('.goal-btn').forEach((b) => { b.onclick = () => pick(b.dataset.id); });
+    $('reset').onclick = () => { S.order = []; view.markOrder([]); render(); };
+    $('ok').onclick = () => { goalTap = null; S.timestamps.order_confirm = now(); segment(0); };
+  };
+  const pick = (id) => { if (!S.order.includes(id)) { S.order.push(id); view.markOrder(S.order); render(); } };
+  goalTap = pick;
+  render();
+}
+
+function segment(i) {
+  const from = i === 0 ? 'start' : S.order[i - 1], to = S.order[i];
+  const cands = data.segments[`${from}>${to}`];
+  choose({ title: `구간 ${i + 1} / ${S.order.length}: ${goalName(from)} → ${goalName(to)}`, sub: '숫자와 움직임을 보고 마음에 드는 경로를 골라 주세요.', cands, from: goalPos(from) }, (r) => {
+    S.segments.push({ index: i, from, to, ...r });
+    const c = cands.find((x) => x.id === r.chosen);
+    view.showCandidates([{ id: c.id, points: c.points, color: '#1f2430' }]);
+    panel.innerHTML = '<p class="muted">로봇이 고른 경로로 움직이는 중…</p>';
+    view.setTip(goalPos(from));
+    view.play(c.points, Math.min(c.time_s, 2), () => (i + 1 < S.order.length ? segment(i + 1) : survey()));
+  });
+}
+
+function survey() {
+  S.timestamps.survey_shown = now();
+  view.showCandidates([]);
+  panel.innerHTML = `<h2>마지막 질문</h2>
+    <label>경로를 고를 때 가장 중요하게 본 것</label>${radios('path_reason', PATH_REASONS)}
+    <label>방문 순서를 정한 기준</label>${radios('order_reason', ORDER_REASONS)}
+    ${likert('clarity', '로봇이 무엇을 하려는지 알기 쉬웠나요?')}
+    ${likert('security', '로봇 움직임이 안전하게 느껴졌나요?')}
+    ${likert('frustration', '답답하거나 짜증이 났나요?')}
+    <label for="free">고른 이유를 더 적고 싶다면 (선택)</label><textarea id="free" maxlength="500" rows="3"></textarea>
+    <p id="err" class="error"></p><button class="primary" id="ok">제출하고 결과 보기</button>`;
+  $('ok').onclick = () => {
+    if (frozen) return submit();
+    S.survey = {
+      path_reason: picked('path_reason'), order_reason: picked('order_reason'),
+      clarity: Number(picked('clarity')), security: Number(picked('security')), frustration: Number(picked('frustration')),
+      free_text: $('free').value.trim(),
+    };
+    S.timestamps.survey_submit = now();
+    const payload = { ...S, study_version: STUDY_VERSION, data_version: data.version, is_test: IS_TEST, user_agent: navigator.userAgent.slice(0, 300) };
+    const errors = validateSubmission(payload, data);
+    if (errors.length) { $('err').textContent = '답하지 않은 질문이 있어요. 모든 질문에 답해 주세요.'; console.warn('validation', errors); return; }
+    frozen = payload;
+    panel.querySelectorAll('input, textarea').forEach((x) => { x.disabled = true; });
+    submit();
+  };
+}
+
+async function submit() {
+  if (DRY_RUN) { console.log('dry run payload', frozen); return result('시험 모드라 저장하지 않았습니다.'); }
+  $('ok').disabled = true; $('err').textContent = '';
+  try {
+    const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(frozen) });
+    if (!r.ok) throw new Error(`status ${r.status}`);
+    result('');
+  } catch (e) {
+    console.error('submit failed', e);
+    $('err').textContent = '저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.';
+    $('ok').disabled = false;   // 같은 submission_id 로 다시 보내므로 두 번 저장되지 않음
+  }
+}
+
+function result(notice) {
+  S.timestamps.end = now();
+  const chosen = S.segments.map((s) => data.segments[`${s.from}>${s.to}`].find((c) => c.id === s.chosen));
+  const r = tendency(S.segments.map((s) => {
+    const cands = data.segments[`${s.from}>${s.to}`], ids = s.shown.map((x) => x.cand_id);
+    return { candidates: ids.map((id) => cands.find((c) => c.id === id)), chosenIdx: ids.indexOf(s.chosen) };
+  }));
+  const bars = [['빠름', 'time_s'], ['여유 거리', 'clearance_cm'], ['적은 움직임', 'motion_cm']].map(([name, k]) => {
+    const v = r.scores[k];
+    return `<label>${name} ${v == null ? '<span class="muted">(비교할 선택 부족)</span>' : Math.round(v)}</label><div class="bar"><i style="width:${v ?? 0}%"></i></div>`;
+  }).join('');
+  const total = (k) => Math.round(chosen.reduce((a, c) => a + c[k], 0) * 10) / 10;
+  panel.innerHTML = `<h1>${esc(r.name)}</h1><p>${esc(r.line)}</p>${bars}
+    <p>내가 만든 최종 경로: 총 이동 시간 <b>${total('time_s')}초</b>, 총 움직임량 <b>${total('motion_cm')}cm</b>, 가장 가까웠던 장애물 <b>${Math.min(...chosen.map((c) => c.clearance_cm))}cm</b></p>
+    <button id="replay">최종 경로 다시 보기</button>
+    <p class="note">이번 경로 선택을 요약한 것이며, 성격이나 실제 안전성을 잰 검사는 아닙니다.</p>
+    ${notice ? `<p class="muted">${esc(notice)}</p>` : '<p class="muted">참여해 주셔서 고맙습니다.</p>'}`;
+  const replay = () => {
+    view.showCandidates(chosen.map((c) => ({ id: c.id, points: c.points, color: '#1f2430' })));
+    const step = (k) => { if (k < chosen.length) { view.setTip(chosen[k].points[0]); view.play(chosen[k].points, Math.min(chosen[k].time_s, 2), () => step(k + 1)); } };
+    step(0);
+  };
+  $('replay').onclick = replay;
+  replay();
+}
+
+intro();

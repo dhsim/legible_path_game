@@ -1,0 +1,40 @@
+# legible_path_game
+
+사람이 로봇의 목적지 방문 순서와 구간별 경로를 고르는 휴대폰 웹 게임입니다(HRI CSI6501 팀 프로젝트).
+
+지금은 시제품입니다. 로봇 팔과 장면은 단순한 도형이고, 경로 후보는 화면과 저장 흐름을 시험하기 위한 임시 데이터입니다. 실제 로봇 모델과 경로 계산은 팀 회의에서 정한 뒤 바꿉니다.
+
+## 로컬에서 실행
+
+```bash
+npm install
+npm run paths:mock      # public/data/paths.json (임시 경로) 생성
+npm run dev             # http://localhost:5173/?dryrun=1 로 열기
+npm test                # 성향 점수, 응답 검사, API 테스트
+```
+
+주소 뒤 옵션입니다.
+
+- `?dryrun=1`: 서버에 저장하지 않고 화면만 시험합니다. 보낼 내용은 브라우저 콘솔에 찍힙니다.
+- `?test=1`: 저장은 하되 시험 응답(`is_test: true`)으로 표시해 분석에서 뺍니다.
+
+## 저장(API)까지 시험
+
+1. MongoDB Atlas 무료 클러스터를 만들고 접속 문자열을 받습니다(회사 계정은 쓰지 않습니다).
+2. `.env.example` 을 `.env` 로 복사하고 `MONGODB_URI` 를 채웁니다. `.env` 는 커밋하지 않습니다.
+3. `npx vercel dev` 로 화면과 `/api/submit` 을 함께 실행합니다.
+
+## 배포
+
+Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB_URI`, `MONGODB_DB` 를 넣습니다. 화면은 정적 파일로, `api/submit.js` 는 서버 함수로 배포됩니다.
+
+## 폴더
+
+- `src/`: 화면(three.js 장면 `scene.js`, 진행 흐름 `main.js`)
+- `api/submit.js`: 응답 검사 후 MongoDB 저장. 같은 `submission_id` 는 한 번만 저장하고 IP 는 저장하지 않습니다
+- `lib/`: 화면과 API 가 함께 쓰는 설정값(`config.js`), 성향 점수(`scoring.js`), 응답 검사(`validate.js`)
+- `scripts/make_mock_paths.mjs`: 임시 경로 데이터 생성
+- `public/data/paths.json`: 경로 후보 데이터(생성 결과)
+- `test/`: 단위 테스트
+
+저장되는 항목과 규칙은 [GUIDELINES.md](GUIDELINES.md) 4절을 따릅니다.
