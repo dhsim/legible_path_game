@@ -22,7 +22,7 @@ function getDb() {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method not allowed' });
   const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? null);
-  if (raw.length > MAX_BYTES) return res.status(413).json({ ok: false, error: 'payload too large' });
+  if (Buffer.byteLength(raw, 'utf8') > MAX_BYTES) return res.status(413).json({ ok: false, error: 'payload too large' });
   let p;
   try { p = JSON.parse(raw); } catch { return res.status(400).json({ ok: false, error: 'invalid json' }); }
   const errors = validateSubmission(p, paths);

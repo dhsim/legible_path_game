@@ -71,3 +71,11 @@ test('저장용 문서에는 정해진 필드만 남음', () => {
   assert.equal(d.survey.secret, undefined);
   assert.equal(d.segments[1].chosen, 'G1>G2:direct');
 });
+
+test('형식이 이상한 값과 보여 주지 않은 후보의 재생 기록은 예외 없이 거부', () => {
+  const p = good(); p.segments[0].shown[0].color = { toString: null };
+  assert.doesNotThrow(() => validateSubmission(p, paths));
+  assert.ok(validateSubmission(p, paths).some((m) => m.includes('colors invalid')));
+  const q = good(); q.segments[0].play_events[0].cand_id = 'G1>G2:direct';
+  assert.ok(validateSubmission(q, paths).some((m) => m.includes('play_events invalid')));
+});
