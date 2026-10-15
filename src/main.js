@@ -198,7 +198,6 @@ async function submit() {
 }
 
 function result(notice) {
-  S.timestamps.end = now();
   const chosen = S.segments.map((s) => data.segments[`${s.from}>${s.to}`].find((c) => c.id === s.chosen));
   const r = tendency(S.segments.map((s) => {
     const cands = data.segments[`${s.from}>${s.to}`], ids = s.shown.map((x) => x.cand_id);
