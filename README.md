@@ -22,7 +22,7 @@ npm test                # 성향 점수, 응답 검사, API 테스트
 
 1. MongoDB Atlas 무료 클러스터를 만들고 접속 문자열을 받습니다(회사 계정은 쓰지 않습니다).
 2. `.env.example` 을 `.env` 로 복사하고 `MONGODB_URI` 를 채웁니다. `.env` 는 커밋하지 않습니다.
-3. `npx vercel dev` 로 화면과 `/api/submit` 을 함께 실행합니다.
+3. `npx vercel dev` 로 화면과 `/api/start`, `/api/submit` 을 함께 실행합니다.
 
 ## 배포
 
@@ -32,6 +32,8 @@ Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB
 
 - `src/`: 화면(three.js 장면 `scene.js`, 진행 흐름 `main.js`)
 - `api/submit.js`: 응답 검사 후 MongoDB 저장. 같은 `submission_id` 는 한 번만 저장하고 IP 는 저장하지 않습니다
+- `api/start.js`: 시작한 세션 등록(`sessions` 컬렉션). 제출(`submissions`)이 없는 세션이 중도 이탈입니다
+- `api/_shared.js`: 두 서버 함수가 함께 쓰는 DB 연결과 요청 읽기(`_` 로 시작해 주소로 열리지 않음)
 - `lib/`: 화면과 API 가 함께 쓰는 설정값(`config.js`), 성향 점수(`scoring.js`), 응답 검사(`validate.js`)
 - `scripts/make_mock_paths.mjs`: 임시 경로 데이터 생성
 - `public/data/paths.json`: 경로 후보 데이터(생성 결과)

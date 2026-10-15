@@ -4,7 +4,7 @@ import { STUDY_VERSION, CONDITIONS, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS
 import { tendency } from '../lib/scoring.js';
 import { validateSubmission } from '../lib/validate.js';
 
-const API_URL = import.meta.env.VITE_API_URL || '/api/submit';
+const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
 const qs = new URLSearchParams(location.search);
 const DRY_RUN = qs.has('dryrun');               // 저장하지 않고 화면만 시험
 const IS_TEST = DRY_RUN || qs.has('test');      // 분석에서 뺄 시험 응답 표시
@@ -52,7 +52,7 @@ function intro() {
   panel.innerHTML = `
     <h1>로봇 경로 고르기</h1>
     <p>로봇 팔이 목적지 ${data.goals.length}곳을 들르는 순서를 정하고, 목적지 사이를 어떤 경로로 갈지 골라 주세요. 약 3분 걸립니다.</p>
-    <p class="note">HRI 수업 연구 설문입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 닉네임, 나이대, 로봇 경험, 고른 경로와 답, 걸린 시간을 저장합니다. 이름이나 연락처는 쓰지 마세요.${IS_TEST ? ' (시험 모드)' : ''}</p>
+    <p class="note">HRI 수업 연구 설문입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 닉네임, 나이대, 로봇 경험, 고른 경로와 답, 단계별 시각, 브라우저 종류, 이 브라우저에 만든 무작위 번호를 저장합니다. 시작하면 끝까지 하지 않아도 시작했다는 기록이 남습니다. IP 주소는 저장하지 않습니다. 이름이나 연락처는 쓰지 마세요.${IS_TEST ? ' (시험 모드)' : ''}</p>
     <label for="nick">닉네임 (실명 말고)</label><input id="nick" type="text" maxlength="20" autocomplete="off">
     <label for="age">나이대</label><select id="age">${options(AGE_RANGES)}</select>
     <label for="exp">로봇을 다뤄 본 경험</label><select id="exp">${options(ROBOT_EXP)}</select>
@@ -64,6 +64,10 @@ function intro() {
     if (!$('age').value || !$('exp').value) { $('err').textContent = '나이대와 로봇 경험을 골라 주세요. 답하기 싫으면 "답하지 않음"을 고르면 됩니다.'; return; }
     Object.assign(S, { nickname: nick, age_range: $('age').value, robot_exp: $('exp').value });
     S.timestamps.start = now();
+    // 시작 등록: 제출이 없는 세션을 중도 이탈로 센다. 실패해도 게임은 계속한다.
+    if (!DRY_RUN) fetch(`${API}/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, study_version: STUDY_VERSION, data_version: data.version, is_test: IS_TEST, t_start: S.timestamps.start }) })
+      .catch((e) => console.warn('start not recorded', e));
     practice();
   };
 }
@@ -183,7 +187,7 @@ async function submit() {
   if (DRY_RUN) { console.log('dry run payload', frozen); return result('시험 모드라 저장하지 않았습니다.'); }
   $('ok').disabled = true; $('err').textContent = '';
   try {
-    const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(frozen) });
+    const r = await fetch(`${API}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(frozen) });
     if (!r.ok) throw new Error(`status ${r.status}`);
     result('');
   } catch (e) {

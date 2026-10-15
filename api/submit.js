@@ -3,28 +3,15 @@
 // 같은 submission_id 는 한 번만 저장된다. 같은 번호로 다른 내용이 오면 409 로 거부한다.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { MongoClient } from 'mongodb';
+import { getDb, readJson } from './_shared.js';
 import { validateSubmission, pickSubmission } from '../lib/validate.js';
 
-const MAX_BYTES = 50_000;
 const paths = JSON.parse(readFileSync(new URL('../public/data/paths.json', import.meta.url), 'utf8'));
-let dbPromise = null;
-
-function getDb() {
-  if (!dbPromise) {
-    dbPromise = new MongoClient(process.env.MONGODB_URI).connect()
-      .then((c) => c.db(process.env.MONGODB_DB || 'legible_path_game'))
-      .catch((e) => { dbPromise = null; throw e; });
-  }
-  return dbPromise;
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method not allowed' });
-  const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? null);
-  if (Buffer.byteLength(raw, 'utf8') > MAX_BYTES) return res.status(413).json({ ok: false, error: 'payload too large' });
-  let p;
-  try { p = JSON.parse(raw); } catch { return res.status(400).json({ ok: false, error: 'invalid json' }); }
+  const { body: p, status, error } = readJson(req, 50_000);
+  if (status) return res.status(status).json({ ok: false, error });
   const errors = validateSubmission(p, paths);
   if (errors.length) return res.status(400).json({ ok: false, errors });
   if (!process.env.MONGODB_URI) return res.status(500).json({ ok: false, error: 'server not configured' });
