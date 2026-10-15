@@ -76,6 +76,9 @@ test('형식이 이상한 값과 보여 주지 않은 후보의 재생 기록은
   const p = good(); p.segments[0].shown[0].color = { toString: null };
   assert.doesNotThrow(() => validateSubmission(p, paths));
   assert.ok(validateSubmission(p, paths).some((m) => m.includes('colors invalid')));
+  const r = good(); r.segments[0].shown[0].pos = { toString: null };
+  assert.doesNotThrow(() => validateSubmission(r, paths));
+  assert.ok(validateSubmission(r, paths).some((m) => m.includes('positions invalid')));
   const q = good(); q.segments[0].play_events[0].cand_id = 'G1>G2:direct';
   assert.ok(validateSubmission(q, paths).some((m) => m.includes('play_events invalid')));
 });
