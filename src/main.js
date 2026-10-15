@@ -42,7 +42,7 @@ const goalPos = (id) => (id === 'start' ? data.start : data.goals.find((g) => g.
 let goalTap = null;
 const view = createScene($('view'), data, { onGoalTap: () => goalTap });
 
-const options = (list) => list.map((x) => `<option>${esc(x)}</option>`).join('');
+const options = (list) => '<option value="">선택해 주세요</option>' + list.map((x) => `<option>${esc(x)}</option>`).join('');   // 기본값이 그대로 저장되지 않게 빈 칸부터
 const radios = (name, list) => list.map((x) => `<label class="choice"><input type="radio" name="${name}" value="${esc(x)}"> ${esc(x)}</label>`).join('');
 const likert = (name, q) => `<label>${q}</label><div class="likert">${[1, 2, 3, 4, 5].map((v) =>
   `<label><input type="radio" name="${name}" value="${v}"><span>${v}</span></label>`).join('')}</div><p class="muted">1 전혀 아니다 · 5 매우 그렇다</p>`;
@@ -61,6 +61,7 @@ function intro() {
   $('go').onclick = () => {
     const nick = $('nick').value.trim();
     if (!nick || nick.length > 20) { $('err').textContent = '닉네임을 1~20자로 적어 주세요.'; return; }
+    if (!$('age').value || !$('exp').value) { $('err').textContent = '나이대와 로봇 경험을 골라 주세요. 답하기 싫으면 "답하지 않음"을 고르면 됩니다.'; return; }
     Object.assign(S, { nickname: nick, age_range: $('age').value, robot_exp: $('exp').value });
     S.timestamps.start = now();
     practice();
