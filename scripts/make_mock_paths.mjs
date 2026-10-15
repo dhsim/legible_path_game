@@ -3,7 +3,7 @@
 // usage: node scripts/make_mock_paths.mjs  -> public/data/paths.json
 import { writeFileSync, mkdirSync } from 'node:fs';
 
-const VERSION = 'mock-1';
+const VERSION = 'mock-2';
 const V_MAX = 0.5, ACC = 1.0, TURN_PENALTY = 0.15;   // m/s, m/s^2, s/rad (임시 값)
 
 // 단위 m, y 가 위. 로봇 받침은 원점, 작업대 윗면은 y=0.
@@ -19,8 +19,9 @@ for (const deg of [71, 143, 215, 323]) {
   towers.push({ min: [x - w, 0, z - w], max: [x + w, 0.28, z + w] });
 }
 const goalAt = (id, deg, r, y) => ({ id, pos: [r * Math.cos(deg * Math.PI / 180), y, r * Math.sin(deg * Math.PI / 180)] });
-// 기둥은 17° + 36°·k 에 있으므로 목적지는 그 사이(35°, 107°, 179°, 251°)에 둔다
-const goals = [goalAt('G1', 35, 0.42, 0.28), goalAt('G2', 107, 0.42, 0.36), goalAt('G3', 179, 0.42, 0.25), goalAt('G4', 251, 0.42, 0.32)];
+// 기둥은 17° + 36°·k 에 있으므로 목적지는 그 사이에 둔다. 목적지가 기둥에 너무 붙으면 모든 후보의 최소 거리가
+// 끝점에서 같아져 한 후보가 모든 숫자에서 앞서므로, G1, G2 는 기둥에서 조금 떨어뜨렸다(mock-2)
+const goals = [goalAt('G1', 37, 0.38, 0.28), goalAt('G2', 111, 0.38, 0.36), goalAt('G3', 179, 0.42, 0.25), goalAt('G4', 251, 0.42, 0.32)];
 const start = [0.0, 0.55, 0.3];
 const practice = { from: [0.05, 0.5, -0.35], to: [-0.35, 0.35, -0.05] };   // 기둥에서 떨어진 자리, 본 게임 목적지와 겹치지 않음
 
