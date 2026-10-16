@@ -36,17 +36,24 @@ function fakeDb({ fail = false } = {}) {
     findOne: async (q) => rows.get(name + q._id) ?? null,
   }) };
 }
-function choice(cands, t) {
-  const shown = cands.map((c, pos) => ({ cand_id: c.id, label: 'ABC'[pos], color: '#e4572e', pos }));
-  return { shown, chosen: cands[0].id, t_shown: t, t_confirm: t + 3000, decision_ms: 1500, play_events: [{ cand_id: cands[0].id, t_start: t + 500, t_end: t + 2000 }] };
+function choice(entry, t) {   // 0번 카드 묶음을 위치 순서대로 보여 주고 첫 카드를 고름
+  const ids = entry.sets[0], shown = ids.map((id, pos) => ({ cand_id: id, label: 'ABC'[pos], color: '#e4572e', pos }));
+  return { set_index: 0, shown, chosen: ids[0], t_shown: t, t_confirm: t + 3000, decision_ms: 1500,
+    play_events: [{ cand_id: ids[0], t_start: t + 500, t_end: t + 2000, full: true }], view_changes: 0, hidden_ms: 0 };
+}
+// 연습 이해도 확인: A 를 가장 빠른 카드, B 를 가장 먼 카드로 답하고 정답 여부는 실제 카드 값으로 계산(서버도 다시 계산함)
+function practiceCheck() {
+  const cards = data.practice.sets[0].map((id) => data.practice.cards.find((c) => c.id === id));
+  const isBest = (i, key, sign) => cards[i][key] === sign * Math.max(...cards.map((c) => sign * c[key]));
+  return { fastest: 'A', farthest: 'B', fastest_ok: isBest(0, 'time_s', -1), farthest_ok: isBest(1, 'clearance_cm', 1), t_answer: T - 6000 };
 }
 function validSubmission() {
   const order = data.goals.map((g) => g.id);
-  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '20대', robot_exp: '조금', condition: 'numbers_shown', lang: 'en',
-    study_version: 'test', data_version: data.version, is_test: true, order,
-    practice: { phase: 'practice', ...choice(data.practice.candidates, T - 9000) },
-    segments: order.map((to, i) => { const from = i ? order[i - 1] : 'start'; return { index: i, from, to, t_goal_shown: T + i * 4000 - 900, goal_events: [{ to, t: T + i * 4000 - 300 }], ...choice(data.segments[`${from}>${to}`], T + i * 4000) }; }),
-    survey: { path_reason: '이동 시간', order_reason: '가까운 순서', clarity: 4, security: 5, frustration: 1, free_text: '' },
+  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '19~29세', robot_exp: '조금', consent: true, condition: 'numbers_shown', lang: 'en',
+    study_version: 'test', data_version: data.version, data_hash: data.hash, is_test: true, is_pilot: false, src: '', viewport: { w: 390, h: 844, dpr: 3 }, order,
+    practice: { phase: 'practice', ...choice(data.practice, T - 9000), check: practiceCheck() },
+    segments: order.map((to, i) => { const from = i ? order[i - 1] : 'start'; return { index: i, from, to, t_goal_shown: T + i * 4000 - 900, t_goal_commit: T + i * 4000 - 200, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [{ to, t: T + i * 4000 - 300 }], ...choice(data.segments[`${from}>${to}`], T + i * 4000) }; }),
+    survey: { path_reason: '이동 시간', order_reason: '가까운 순서', look_at: '주로 숫자', clarity: 4, security: 5, frustration: null, free_text: '' },
     timestamps: { start: T - 10000, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 };
 }
 async function withDb(db, fn) {
@@ -64,7 +71,7 @@ test('제출: 저장 200, 같은 내용 재전송 200, 다른 내용 409', () =>
 }));
 test('제출: DB 오류는 500', () => withDb(fakeDb({ fail: true }), async () => assert.equal(await run(handler, validSubmission()), 500)));
 test('시작 등록: 저장 200, 재전송 200, 형식 오류 400, DB 오류 500', async () => {
-  const s = { session_id: 'se', browser_id: 'br', condition: 'numbers_shown', lang: 'ko', study_version: 'test', data_version: data.version, is_test: true, t_start: T };
+  const s = { session_id: 'se', browser_id: 'br', condition: 'numbers_shown', lang: 'ko', is_pilot: true, src: 'pilot', study_version: 'test', data_version: data.version, is_test: true, t_start: T };
   const db = fakeDb();
   await withDb(db, async () => {
     assert.equal(await run(start, s), 200);

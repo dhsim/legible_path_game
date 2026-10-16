@@ -1,4 +1,4 @@
-// three.js 장면: 작업대, 두산 M0609(공식 메시), 비계 틀·봉·상자, 목적지, 경로 후보 선.
+// three.js 장면: 작업대, 두산 M0609(공식 메시), 선반 틀·봉·상자, 목적지, 경로 후보 선.
 // 장면 안의 좌표는 로봇 받침 기준(m, z 가 위). 루트 그룹을 돌려 three.js(y 가 위)에 맞춘다.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -57,6 +57,10 @@ export function createScene(container, data, opts = {}) {
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 20);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false; controls.minDistance = 0.8; controls.maxDistance = 3.6; controls.maxPolarAngle = Math.PI * 0.49;
+  // 화면을 끌어 시점을 바꾼 횟수 기록용: 누르기만 하고 카메라가 움직이지 않았으면 세지 않고, 한 번 끌면 한 번으로 센다
+  const camAtStart = new THREE.Vector3();
+  controls.addEventListener('start', () => camAtStart.copy(camera.position));
+  controls.addEventListener('end', () => { if (camera.position.distanceTo(camAtStart) > 1e-3) opts.onViewChange?.(); });
   function setView(name) {
     const v = VIEWS[name] || VIEWS.back;
     camera.position.copy(toThree(v.pos)); controls.target.copy(toThree(v.target)); controls.update();
@@ -170,6 +174,7 @@ export function createScene(container, data, opts = {}) {
     const onGoalTap = opts.onGoalTap?.();
     if (!onGoalTap || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const r = renderer.domElement.getBoundingClientRect();
+    camera.updateMatrixWorld();   // 그리기 전에 누른 경우(시점 버튼 직후, 화면이 가려졌다 돌아온 직후)에도 지금 카메라로 계산
     let best = null, bestD = TAP_PX;
     for (const [id, { mesh, tag }] of goalMeshes) for (const o of [mesh, tag]) {   // 점과 이름표 중 가까운 쪽
       o.getWorldPosition(v).project(camera);

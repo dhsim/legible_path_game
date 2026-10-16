@@ -3,26 +3,28 @@ import assert from 'node:assert/strict';
 import { validateSubmission, pickSubmission } from '../lib/validate.js';
 
 const T = 1.79e12;
+// 구간마다 카드 후보(cards)와 카드 묶음 버전(sets). 화면은 묶음 하나를 골라 보여 주고 set_index 를 남긴다.
+const entry = (key, names) => ({ cards: names.map((n) => ({ id: `${key}:${n}` })), sets: [[`${key}:${names[0]}`, `${key}:${names[1]}`], [`${key}:${names[0]}`, `${key}:${names[2]}`]] });
 const paths = {
-  version: 'mock-1',
+  version: 'mock-1', hash: 'h-mock',
   goals: [{ id: 'G1' }, { id: 'G2' }],
-  segments: {
-    'start>G1': [{ id: 'start>G1:direct' }, { id: 'start>G1:over' }],
-    'G1>G2': [{ id: 'G1>G2:direct' }, { id: 'G1>G2:over' }],
-  },
-  practice: { candidates: [{ id: 'practice:direct' }, { id: 'practice:over' }] },
+  segments: { 'start>G1': entry('start>G1', ['direct', 'over', 'under']), 'G1>G2': entry('G1>G2', ['direct', 'over', 'under']) },
+  practice: { cards: [{ id: 'practice:direct', time_s: 3.1, clearance_cm: 9 }, { id: 'practice:over', time_s: 4.0, clearance_cm: 14 }], sets: [['practice:direct', 'practice:over']] },
 };
 const shown = (a, b) => [{ cand_id: a, label: 'A', color: '#e4572e', pos: 0 }, { cand_id: b, label: 'B', color: '#2a9d8f', pos: 1 }];
-const choice = (a, b, chosen, t) => ({ shown: shown(a, b), chosen, t_shown: t, t_confirm: t + 3000, decision_ms: 1500, play_events: [{ cand_id: chosen, t_start: t + 500, t_end: t + 2000 }] });
+const choice = (a, b, chosen, t) => ({ set_index: 0, shown: shown(a, b), chosen, t_shown: t, t_confirm: t + 3000, decision_ms: 1500,
+  play_events: [{ cand_id: chosen, t_start: t + 500, t_end: t + 2000, full: true }], view_changes: 1, hidden_ms: 0 });
 const good = () => ({
-  submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', nickname: '로봇좋아', age_range: '20대', robot_exp: '조금',
-  condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.2', data_version: 'mock-1', is_test: true, order: ['G1', 'G2'],
-  practice: { phase: 'practice', ...choice('practice:direct', 'practice:over', 'practice:direct', T - 9000) },
+  submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', nickname: '로봇좋아', age_range: '19~29세', robot_exp: '조금', consent: true,
+  condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.6', data_version: 'mock-1', data_hash: 'h-mock', is_test: true, is_pilot: false, src: 'class',
+  viewport: { w: 390, h: 844, dpr: 3 }, order: ['G1', 'G2'],
+  practice: { phase: 'practice', ...choice('practice:direct', 'practice:over', 'practice:direct', T - 9000),
+    check: { fastest: 'A', farthest: 'unknown', fastest_ok: true, farthest_ok: false, t_answer: T - 5000 } },   // A=direct 가 더 빠르고 B=over 가 더 멂
   segments: [
-    { index: 0, from: 'start', to: 'G1', t_goal_shown: T - 2000, goal_events: [{ to: 'G2', t: T - 1500 }, { to: 'G1', t: T - 500 }], ...choice('start>G1:direct', 'start>G1:over', 'start>G1:over', T) },
-    { index: 1, from: 'G1', to: 'G2', t_goal_shown: T + 3500, goal_events: [{ to: 'G2', t: T + 3800 }], ...choice('G1>G2:over', 'G1>G2:direct', 'G1>G2:direct', T + 4000) },
+    { index: 0, from: 'start', to: 'G1', t_goal_shown: T - 2000, t_goal_commit: T - 400, goal_view_changes: 2, goal_hidden_ms: 0, goal_events: [{ to: 'G2', t: T - 1500 }, { to: 'G1', t: T - 500 }], ...choice('start>G1:direct', 'start>G1:over', 'start>G1:over', T) },
+    { index: 1, from: 'G1', to: 'G2', t_goal_shown: T + 3500, t_goal_commit: T + 3900, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [{ to: 'G2', t: T + 3800 }], ...choice('G1>G2:over', 'G1>G2:direct', 'G1>G2:direct', T + 4000) },
   ],
-  survey: { path_reason: '이동 시간', order_reason: '가까운 순서', clarity: 4, security: 5, frustration: 1, free_text: '' },
+  survey: { path_reason: '이동 시간', order_reason: '가까운 순서', look_at: '둘 다 비슷하게', clarity: 4, security: null, frustration: 1, free_text: '' },
   timestamps: { start: T - 10000, survey_shown: T + 8000, survey_submit: T + 20000 },
   hidden_ms: 0,
 });
@@ -97,4 +99,56 @@ test('눌러 본 목적지 기록: 마지막이 도착점이어야 하고, 들�
   const c = good(); delete c.segments[1].goal_events;
   assert.ok(validateSubmission(c, paths).some((m) => m.includes('goal events')));
   assert.deepEqual(pickSubmission(good()).segments[0].goal_events, [{ to: 'G2', t: T - 1500 }, { to: 'G1', t: T - 500 }]);
+});
+
+test('카드 묶음 버전: 보여 준 카드가 고른 묶음과 다르거나 없는 버전이면 거부', () => {
+  const p = good(); p.segments[0].set_index = 1;   // 1번 묶음은 direct·under 인데 direct·over 를 보여 줌
+  assert.ok(validateSubmission(p, paths).some((m) => m.includes('does not match candidate set')));
+  const q = good(); q.segments[1].set_index = 5;
+  assert.ok(validateSubmission(q, paths).some((m) => m.includes('set_index invalid')));
+  assert.equal(pickSubmission(good()).segments[0].set_index, 0);
+});
+
+test('동의, 데이터 해시, 모집 경로, 화면 크기를 검사하고 저장 문서에 남김', () => {
+  assert.ok(validateSubmission({ ...good(), consent: false }, paths).includes('consent missing'));
+  assert.ok(validateSubmission({ ...good(), data_hash: 'other' }, paths).includes('data_version does not match server data'));
+  assert.ok(validateSubmission({ ...good(), src: 'bad src!' }, paths).includes('is_test/is_pilot/src invalid'));
+  assert.ok(validateSubmission({ ...good(), src: '01012345678' }, paths).includes('is_test/is_pilot/src invalid'));   // 목록에 없는 값은 받지 않음
+  assert.ok(validateSubmission({ ...good(), src: 'pilot' }, paths).includes('is_test/is_pilot/src invalid'));   // pilot 이면 is_pilot 도 true
+  assert.deepEqual(validateSubmission({ ...good(), src: 'pilot', is_pilot: true }, paths), []);
+  assert.ok(validateSubmission({ ...good(), viewport: { w: 390, h: 844 } }, paths).includes('viewport invalid'));
+  const d = pickSubmission(good());
+  assert.deepEqual([d.data_hash, d.src, d.is_pilot, d.viewport.w], ['h-mock', 'class', false, 390]);
+});
+
+test('설문: 답하지 않음(null)은 받고, 빈칸과 범위 밖은 거부. 주로 본 것 문항도 검사', () => {
+  const p = good(); p.survey.clarity = null; p.survey.path_reason = '답하지 않음';
+  assert.deepEqual(validateSubmission(p, paths), []);
+  const q = good(); q.survey.frustration = undefined;
+  assert.ok(validateSubmission(q, paths).some((m) => m.includes('frustration')));
+  const r = good(); r.survey.look_at = '아무거나';
+  assert.ok(validateSubmission(r, paths).includes('survey.look_at invalid'));
+  assert.equal(pickSubmission(good()).survey.security, null);
+});
+
+test('연습 이해도 확인: 숫자를 보여 준 조건에서는 필수, 저장 문서에 남음', () => {
+  const p = good(); delete p.practice.check;
+  assert.ok(validateSubmission(p, paths).includes('practice check invalid'));
+  assert.deepEqual(pickSubmission(good()).practice.check, { fastest: 'A', farthest: 'unknown', fastest_ok: true, farthest_ok: false, t_answer: T - 5000 });
+  const q = good(); q.practice.check.fastest = 'E';   // 보여 주지 않은 이름
+  assert.ok(validateSubmission(q, paths).includes('practice check invalid'));
+  const r = good(); r.practice.check.farthest_ok = true;   // unknown 인데 정답 표시
+  assert.ok(validateSubmission(r, paths).includes('practice check invalid'));
+  const h = good(); h.condition = 'numbers_hidden';   // 숨김 조건은 config 에 없으면 거부, 있어도 check 가 있으면 거부
+  assert.ok(validateSubmission(h, paths).length > 0);
+});
+
+test('재생 기록에 끝까지 봤는지(full)가 없으면 거부', () => {
+  const p = good(); delete p.segments[0].play_events[0].full;
+  assert.ok(validateSubmission(p, paths).some((m) => m.includes('play_events invalid')));
+});
+
+test('목적지 확정 시각이 목적지 화면보다 앞서면 거부', () => {
+  const p = good(); p.segments[0].t_goal_commit = T - 3000;
+  assert.ok(validateSubmission(p, paths).some((m) => m.includes('goal events')));
 });

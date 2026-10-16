@@ -10,7 +10,7 @@
 npm install
 npm run paths           # public/data/paths.json (로봇 경로 후보) 계산, 수 분 걸림
 npm run dev             # http://localhost:5173/?dryrun=1 로 열기
-npm test                # 성향 점수, 응답 검사, API 테스트
+npm test                # 자동 검사 전체(기구학, 시간 배분, 경로 데이터, 응답 검사, 저장 서버, 화면 글)
 ```
 
 주소 뒤 옵션입니다.
@@ -18,6 +18,7 @@ npm test                # 성향 점수, 응답 검사, API 테스트
 - `?dryrun=1`: 서버에 저장하지 않고 화면만 시험합니다. 보낼 내용은 브라우저 콘솔에 찍힙니다.
 - `?test=1`: 저장은 하되 시험 응답(`is_test: true`)으로 표시해 분석에서 뺍니다.
 - `?lang=en` 또는 `?lang=ko`: 그 언어로 시작합니다(없으면 브라우저 언어). 시작 화면에서도 바꿀 수 있고, 고른 언어는 응답에 `lang` 으로 저장됩니다.
+- `?src=class` 처럼 모집 경로를 붙이면 응답에 `src` 로 저장됩니다. 값은 `lib/config.js` 의 `SOURCES`(class, club, friend, sns, pilot)만 쓰고 나머지는 `other` 로 바뀝니다. 예비시험은 `?src=pilot` 으로 열면 `is_pilot` 표시가 붙어 본 분석에서 뺍니다.
 
 ## 저장(API)까지 시험
 
@@ -44,8 +45,9 @@ Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB
 - `api/start.js`: 시작한 세션 등록(`sessions` 컬렉션). 제출(`submissions`)이 없는 세션이 중도 이탈입니다
 - `api/_shared.js`: 두 서버 함수가 함께 쓰는 DB 연결과 요청 읽기(`_` 로 시작해 주소로 열리지 않음)
 - `lib/`: 화면과 API 가 함께 쓰는 설정값(`config.js`), 성향 점수(`scoring.js`), 응답 검사(`validate.js`)
-- `scripts/make_paths.mjs`: 장면(콘셉트 비계 틀)과 두산 M0609 경로 후보 계산(충돌 검사, 시간 배분, 후보 고르기)
-- `public/data/paths.json`: 경로 후보 데이터(계산 결과)
+- `scripts/make_paths.mjs`: 장면(콘셉트 선반 틀)과 두산 M0609 경로 후보 계산(충돌 검사, 시간 배분, 정보량 기준 카드 묶음 고르기)
+- `public/data/paths.json`: 경로 후보 데이터(계산 결과). 구간마다 카드 후보(`cards`)와 카드 묶음 버전(`sets`)이 있고, 화면은 버전 하나를 무작위로 보여 줍니다. `hash` 가 서버와 다르면 응답을 받지 않습니다
+- `scripts/power_sim.py`: 표본 크기 모의 실험(`python -I scripts/power_sim.py --help`, numpy·scipy 필요)
 - `test/`: 단위 테스트
 
 저장되는 항목과 규칙은 [GUIDELINES.md](GUIDELINES.md) 4절을 따릅니다.
