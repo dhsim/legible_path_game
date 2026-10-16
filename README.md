@@ -17,6 +17,7 @@ npm test                # 성향 점수, 응답 검사, API 테스트
 
 - `?dryrun=1`: 서버에 저장하지 않고 화면만 시험합니다. 보낼 내용은 브라우저 콘솔에 찍힙니다.
 - `?test=1`: 저장은 하되 시험 응답(`is_test: true`)으로 표시해 분석에서 뺍니다.
+- `?lang=en` 또는 `?lang=ko`: 그 언어로 시작합니다(없으면 브라우저 언어). 시작 화면에서도 바꿀 수 있고, 고른 언어는 응답에 `lang` 으로 저장됩니다.
 
 ## 저장(API)까지 시험
 
@@ -38,7 +39,7 @@ Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB
 
 ## 폴더
 
-- `src/`: 화면(three.js 장면 `scene.js`, 진행 흐름 `main.js`)
+- `src/`: 화면(three.js 장면 `scene.js`, 진행 흐름 `main.js`, 화면 글 한국어·영어 `i18n.js`)
 - `api/submit.js`: 응답 검사 후 MongoDB 저장. 같은 `submission_id` 는 한 번만 저장하고 IP 는 저장하지 않습니다
 - `api/start.js`: 시작한 세션 등록(`sessions` 컬렉션). 제출(`submissions`)이 없는 세션이 중도 이탈입니다
 - `api/_shared.js`: 두 서버 함수가 함께 쓰는 DB 연결과 요청 읽기(`_` 로 시작해 주소로 열리지 않음)

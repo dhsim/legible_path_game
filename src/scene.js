@@ -108,13 +108,13 @@ export function createScene(container, data, opts = {}) {
     const back = g.pos.map((v, i) => v - g.dir[i] * 0.1);
     const lane = rod(back, g.pos, 0.004, new THREE.MeshBasicMaterial({ color: '#8a94a6' })); root.add(lane);
     const tag = label(g.name || g.id); tag.position.set(g.pos[0], g.pos[1], g.pos[2] + 0.07); root.add(tag);
-    goalMeshes.set(g.id, { mesh: m, lane, tag, name: g.name || g.id });
+    goalMeshes.set(g.id, { mesh: m, lane, tag, g });
   }
-  function markOrder(order) {
-    for (const [id, { mesh, lane, tag, name }] of goalMeshes) {
+  function markOrder(order) {   // 이름은 그릴 때마다 g.name 에서 읽는다(화면 언어를 바꾸면 이름도 바뀜)
+    for (const [id, { mesh, lane, tag, g }] of goalMeshes) {
       const k = order.indexOf(id), color = k >= 0 ? '#f28c28' : '#8a94a6';
       mesh.material.color.set(color); lane.material.color.set(color);
-      tag.material.map.dispose(); tag.material.map = label(k >= 0 ? String(k + 1) : name).material.map;
+      tag.material.map.dispose(); tag.material.map = label(k >= 0 ? String(k + 1) : g.name || g.id).material.map;
     }
   }
 

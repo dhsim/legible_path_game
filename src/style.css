@@ -6,6 +6,9 @@ body { margin: 0; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", 
 .views { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; }
 .views button { font-size: 12px; padding: 6px 8px; border-radius: 8px; opacity: 0.9; }
 #panel { padding: 16px 16px 40px; max-width: 640px; margin: 0 auto; }
+.lang { display: flex; justify-content: flex-end; gap: 6px; }
+.lang button { font-size: 14px; padding: 6px 12px; }
+.lang button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
 h1 { font-size: 20px; margin: 4px 0 8px; }
 h2 { font-size: 17px; margin: 4px 0 8px; }
 p, li { line-height: 1.5; }

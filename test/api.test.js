@@ -42,7 +42,7 @@ function choice(cands, t) {
 }
 function validSubmission() {
   const order = data.goals.map((g) => g.id);
-  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '20대', robot_exp: '조금', condition: 'numbers_shown',
+  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '20대', robot_exp: '조금', condition: 'numbers_shown', lang: 'en',
     study_version: 'test', data_version: data.version, is_test: true, order,
     practice: { phase: 'practice', ...choice(data.practice.candidates, T - 9000) },
     segments: order.map((to, i) => { const from = i ? order[i - 1] : 'start'; return { index: i, from, to, t_goal_shown: T + i * 4000 - 900, goal_events: [{ to, t: T + i * 4000 - 300 }], ...choice(data.segments[`${from}>${to}`], T + i * 4000) }; }),
@@ -64,12 +64,14 @@ test('제출: 저장 200, 같은 내용 재전송 200, 다른 내용 409', () =>
 }));
 test('제출: DB 오류는 500', () => withDb(fakeDb({ fail: true }), async () => assert.equal(await run(handler, validSubmission()), 500)));
 test('시작 등록: 저장 200, 재전송 200, 형식 오류 400, DB 오류 500', async () => {
-  const s = { session_id: 'se', browser_id: 'br', condition: 'numbers_shown', study_version: 'test', data_version: data.version, is_test: true, t_start: T };
+  const s = { session_id: 'se', browser_id: 'br', condition: 'numbers_shown', lang: 'ko', study_version: 'test', data_version: data.version, is_test: true, t_start: T };
   const db = fakeDb();
   await withDb(db, async () => {
     assert.equal(await run(start, s), 200);
     assert.equal(await run(start, s), 200);
     assert.equal(db.rows.size, 1);
+    assert.equal([...db.rows.values()][0].lang, 'ko');
+    assert.equal(await run(start, { ...s, session_id: 'se2', lang: 'jp' }), 400);
     assert.equal(await run(start, { ...s, session_id: '' }), 400);
   });
   await withDb(fakeDb({ fail: true }), async () => assert.equal(await run(start, s), 500));

@@ -16,7 +16,7 @@ const shown = (a, b) => [{ cand_id: a, label: 'A', color: '#e4572e', pos: 0 }, {
 const choice = (a, b, chosen, t) => ({ shown: shown(a, b), chosen, t_shown: t, t_confirm: t + 3000, decision_ms: 1500, play_events: [{ cand_id: chosen, t_start: t + 500, t_end: t + 2000 }] });
 const good = () => ({
   submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', nickname: '로봇좋아', age_range: '20대', robot_exp: '조금',
-  condition: 'numbers_shown', study_version: 'proto-0.2', data_version: 'mock-1', is_test: true, order: ['G1', 'G2'],
+  condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.2', data_version: 'mock-1', is_test: true, order: ['G1', 'G2'],
   practice: { phase: 'practice', ...choice('practice:direct', 'practice:over', 'practice:direct', T - 9000) },
   segments: [
     { index: 0, from: 'start', to: 'G1', t_goal_shown: T - 2000, goal_events: [{ to: 'G2', t: T - 1500 }, { to: 'G1', t: T - 500 }], ...choice('start>G1:direct', 'start>G1:over', 'start>G1:over', T) },
@@ -61,6 +61,12 @@ test('닉네임 21자, 점수 범위 밖은 거부', () => {
   const e = validateSubmission(p, paths);
   assert.ok(e.some((m) => m.startsWith('nickname')));
   assert.ok(e.some((m) => m.includes('clarity')));
+});
+
+test('화면 언어가 없거나 정해진 값이 아니면 거부하고, 저장 문서에 남김', () => {
+  for (const lang of [undefined, 'jp', '']) assert.ok(validateSubmission({ ...good(), lang }, paths).includes('lang invalid'), String(lang));
+  assert.deepEqual(validateSubmission({ ...good(), lang: 'en' }, paths), []);
+  assert.equal(pickSubmission({ ...good(), lang: 'en' }).lang, 'en');
 });
 
 test('저장용 문서에는 정해진 필드만 남음', () => {
