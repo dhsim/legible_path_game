@@ -19,11 +19,11 @@ const good = () => ({
   condition: 'numbers_shown', study_version: 'proto-0.2', data_version: 'mock-1', is_test: true, order: ['G1', 'G2'],
   practice: { phase: 'practice', ...choice('practice:direct', 'practice:over', 'practice:direct', T - 9000) },
   segments: [
-    { index: 0, from: 'start', to: 'G1', ...choice('start>G1:direct', 'start>G1:over', 'start>G1:over', T) },
-    { index: 1, from: 'G1', to: 'G2', ...choice('G1>G2:over', 'G1>G2:direct', 'G1>G2:direct', T + 4000) },
+    { index: 0, from: 'start', to: 'G1', t_goal_shown: T - 2000, goal_events: [{ to: 'G2', t: T - 1500 }, { to: 'G1', t: T - 500 }], ...choice('start>G1:direct', 'start>G1:over', 'start>G1:over', T) },
+    { index: 1, from: 'G1', to: 'G2', t_goal_shown: T + 3500, goal_events: [{ to: 'G2', t: T + 3800 }], ...choice('G1>G2:over', 'G1>G2:direct', 'G1>G2:direct', T + 4000) },
   ],
   survey: { path_reason: '이동 시간', order_reason: '가까운 순서', clarity: 4, security: 5, frustration: 1, free_text: '' },
-  timestamps: { start: T - 10000, order_confirm: T - 100, survey_shown: T + 8000, survey_submit: T + 20000 },
+  timestamps: { start: T - 10000, survey_shown: T + 8000, survey_submit: T + 20000 },
   hidden_ms: 0,
 });
 
@@ -81,4 +81,14 @@ test('형식이 이상한 값과 보여 주지 않은 후보의 재생 기록은
   assert.ok(validateSubmission(r, paths).some((m) => m.includes('positions invalid')));
   const q = good(); q.segments[0].play_events[0].cand_id = 'G1>G2:direct';
   assert.ok(validateSubmission(q, paths).some((m) => m.includes('play_events invalid')));
+});
+
+test('눌러 본 목적지 기록: 마지막이 도착점이어야 하고, 들른 곳은 안 되며, 저장 문서에 남음', () => {
+  const a = good(); a.segments[0].goal_events.reverse();   // 마지막에 누른 곳이 도착점(G1)이 아님
+  assert.ok(validateSubmission(a, paths).some((m) => m.includes('goal events')));
+  const b = good(); b.segments[1].goal_events.unshift({ to: 'G1', t: T + 3600 });   // 이미 들른 G1
+  assert.ok(validateSubmission(b, paths).some((m) => m.includes('goal events')));
+  const c = good(); delete c.segments[1].goal_events;
+  assert.ok(validateSubmission(c, paths).some((m) => m.includes('goal events')));
+  assert.deepEqual(pickSubmission(good()).segments[0].goal_events, [{ to: 'G2', t: T - 1500 }, { to: 'G1', t: T - 500 }]);
 });

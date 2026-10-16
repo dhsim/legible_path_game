@@ -45,9 +45,9 @@ function validSubmission() {
   return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '20대', robot_exp: '조금', condition: 'numbers_shown',
     study_version: 'test', data_version: data.version, is_test: true, order,
     practice: { phase: 'practice', ...choice(data.practice.candidates, T - 9000) },
-    segments: order.map((to, i) => { const from = i ? order[i - 1] : 'start'; return { index: i, from, to, ...choice(data.segments[`${from}>${to}`], T + i * 4000) }; }),
+    segments: order.map((to, i) => { const from = i ? order[i - 1] : 'start'; return { index: i, from, to, t_goal_shown: T + i * 4000 - 900, goal_events: [{ to, t: T + i * 4000 - 300 }], ...choice(data.segments[`${from}>${to}`], T + i * 4000) }; }),
     survey: { path_reason: '이동 시간', order_reason: '가까운 순서', clarity: 4, security: 5, frustration: 1, free_text: '' },
-    timestamps: { start: T - 10000, order_confirm: T - 100, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 };
+    timestamps: { start: T - 10000, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 };
 }
 async function withDb(db, fn) {
   process.env.MONGODB_URI = 'fake'; setDbForTest(db);

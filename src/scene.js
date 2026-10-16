@@ -73,7 +73,10 @@ export function createScene(container, data, opts = {}) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.028, 20, 16), new THREE.MeshStandardMaterial({ color: '#8a94a6' }));
     m.position.set(...g.pos); m.userData.goalId = g.id; scene.add(m);
     const tag = label(g.name || g.id); tag.position.set(g.pos[0], g.pos[1] + 0.07, g.pos[2]); scene.add(tag);
-    goalMeshes.set(g.id, { mesh: m, tag, name: g.name || g.id });
+    // 휴대폰에서 누르기 쉽게 보이는 점보다 큰, 보이지 않는 누름 영역
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.copy(m.position); hit.userData.goalId = g.id; scene.add(hit);
+    goalMeshes.set(g.id, { mesh: m, hit, tag, name: g.name || g.id });
   }
   function markOrder(order) {
     for (const [id, { mesh, tag, name }] of goalMeshes) {
@@ -127,7 +130,7 @@ export function createScene(container, data, opts = {}) {
     const r = renderer.domElement.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects([...goalMeshes.values()].map((g) => g.mesh))[0];
+    const hit = ray.intersectObjects([...goalMeshes.values()].map((g) => g.hit))[0];
     if (hit) onGoalTap(hit.object.userData.goalId);
   });
 

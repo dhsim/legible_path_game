@@ -1,4 +1,4 @@
-// 게임 진행: 시작 → 연습 1구간 → 방문 순서 → 구간마다 경로 선택 → 설문 → 제출 → 성향 결과
+// 게임 진행: 시작 → 연습 1구간 → (화면에서 다음 목적지 누르기 → 그 구간 경로 선택)을 목적지 수만큼 → 설문 → 제출 → 성향 결과
 import { createScene } from './scene.js';
 import { STUDY_VERSION, CONDITIONS, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS, MAX_PLAYS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
@@ -58,7 +58,7 @@ function registerStart(body, tries = 3) {
 function intro() {
   panel.innerHTML = `
     <h1>로봇 경로 고르기</h1>
-    <p>로봇 팔이 목적지 ${data.goals.length}곳을 들르는 순서를 정하고, 목적지 사이를 어떤 경로로 갈지 골라 주세요. 약 3분 걸립니다.</p>
+    <p>로봇 팔이 갈 다음 목적지를 화면에서 눌러 고르고, 그곳까지 어떤 경로로 갈지 골라 주세요. 목적지 ${data.goals.length}곳을 모두 들르면 끝납니다. 약 3분 걸립니다.</p>
     <p class="note">HRI 수업 연구 설문입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 닉네임, 나이대, 로봇 경험, 고른 경로와 답, 단계별 시각, 브라우저 종류, 이 브라우저에 만든 무작위 번호를 저장합니다. 시작하면 끝까지 하지 않아도 시작했다는 기록이 남습니다. IP 주소는 저장하지 않습니다. 이름이나 연락처는 쓰지 마세요.${IS_TEST ? ' (시험 모드)' : ''}</p>
     <label for="nick">닉네임 (실명 말고)</label><input id="nick" type="text" maxlength="20" autocomplete="off">
     <label for="age">나이대</label><select id="age">${options(AGE_RANGES)}</select>
@@ -78,7 +78,7 @@ function intro() {
 
 // 후보 카드 화면. 이름(A/B/C), 색, 위치는 참가자마다 섞는다.
 function choose({ title, sub, cands, from }, done) {
-  view.setTip(from);
+  view.stop(); view.setTip(from);   // 목적지를 바꿔 다시 그릴 때 이전 재생이 이어지지 않게
   const perm = shuffle(cands.map((_, i) => i)), colors = shuffle(COLORS);
   const shown = perm.map((ci, pos) => ({ cand_id: cands[ci].id, label: LABELS[pos], color: colors[pos], pos }));
   view.showCandidates(shown.map((s, k) => ({ id: s.cand_id, points: cands[perm[k]].points, color: s.color })));
@@ -87,7 +87,7 @@ function choose({ title, sub, cands, from }, done) {
     const c = cands[perm[k]];
     return `<div class="card" data-id="${s.cand_id}"><div class="head"><span class="swatch" style="background:${s.color}"></span>경로 ${s.label}</div>
       <div class="nums">${METRICS.map((m) => `<div>${m.label}<b>${c[m.key]}${m.unit}</b></div>`).join('')}</div></div>`;
-  }).join('') + `<p class="muted" id="hint">카드를 누르면 로봇이 그 경로로 움직입니다. 여러 번 봐도 됩니다.</p><button class="primary" id="ok" disabled>이 경로로 결정</button>`;
+  }).join('') + `<p class="muted" id="hint">카드를 누르면 로봇이 그 경로로 움직입니다. 여러 번 봐도 됩니다.</p><p id="err" class="error"></p><button class="primary" id="ok" disabled>이 경로로 결정</button>`;
   const t_shown = now(), full = {}, play_events = [];   // play_events: 카드를 눌러 재생한 순서와 시각
   let chosen = null;
   const stopPlay = (t) => { const last = play_events[play_events.length - 1]; if (last && last.t_end == null) last.t_end = t; };
@@ -122,40 +122,41 @@ function practice() {
   const p = data.practice;
   choose({ title: '연습', sub: '조작에 익숙해지기 위한 연습입니다. 이 선택은 결과에 들어가지 않습니다.', cands: p.candidates, from: p.from }, (r) => {
     S.practice = { phase: 'practice', ...r };   // 연습은 결과 점수에 넣지 않지만 표시 배정과 시간은 남긴다
-    view.setTip(data.start); order();
+    view.setTip(data.start); pickGoal(0);
   });
 }
 
-function order() {
-  S.order = []; view.showCandidates([]); view.markOrder([]);
-  const render = () => {
-    panel.innerHTML = `<h2>방문 순서 정하기</h2>
-      <p class="muted">로봇이 들를 순서대로 목적지 ${data.goals.length}곳을 눌러 주세요. 위 화면의 점을 눌러도 됩니다.</p>
-      <div class="row">${data.goals.map((g) => {
-        const k = S.order.indexOf(g.id);
-        return `<button class="goal-btn ${k >= 0 ? 'picked' : ''}" data-id="${g.id}">${g.name}${k >= 0 ? ` (${k + 1}번째)` : ''}</button>`;
-      }).join('')}</div>
-      <div class="row" style="margin-top:8px"><button id="reset">다시 고르기</button></div>
-      <button class="primary" id="ok" ${S.order.length === data.goals.length ? '' : 'disabled'}>순서 확정</button>`;
-    panel.querySelectorAll('.goal-btn').forEach((b) => { b.onclick = () => pick(b.dataset.id); });
-    $('reset').onclick = () => { S.order = []; view.markOrder([]); render(); };
-    $('ok').onclick = () => { goalTap = null; S.timestamps.order_confirm = now(); segment(0); };
+// 다음 목적지 고르기: 순서를 미리 정하지 않고, 구간마다 위 화면에서 아직 안 들른 목적지를 누른다.
+// 경로를 결정하기 전까지는 다른 목적지를 눌러 바꿀 수 있고, 눌러 본 목적지와 시각을 goal_events 에 남긴다.
+function pickGoal(i) {
+  const from = i === 0 ? 'start' : S.order[i - 1];
+  view.stop(); view.showCandidates([]); view.markOrder(S.order); view.setTip(goalPos(from));
+  const left = data.goals.filter((g) => !S.order.includes(g.id)).map((g) => g.name).join(', ');
+  panel.innerHTML = `<h2>다음 목적지 고르기 (${i + 1} / ${data.goals.length})</h2>
+    <p>위 화면에서 로봇이 다음에 갈 목적지를 눌러 주세요. 남은 곳: <b>${left}</b></p>
+    <p class="muted">화면을 끌면 돌려 볼 수 있습니다. 숫자가 붙은 곳은 이미 들른 곳입니다. 경로를 결정하기 전까지는 다른 목적지로 바꿀 수 있습니다.</p><p id="err" class="error"></p>`;
+  const t_goal_shown = now(), goal_events = [];
+  goalTap = (id) => {
+    if (S.order.includes(id)) { $('err').textContent = '이미 들른 곳이에요. 다른 목적지를 눌러 주세요.'; return; }
+    if (goal_events.at(-1)?.to === id) return;   // 지금 보고 있는 목적지
+    if (goal_events.length >= MAX_PLAYS) { $('err').textContent = '목적지를 많이 바꿔서 더는 바꿀 수 없어요. 지금 목적지의 경로를 골라 주세요.'; return; }
+    goal_events.push({ to: id, t: now() });
+    view.markOrder([...S.order, id]);
+    segment(i, id, { t_goal_shown, goal_events });
   };
-  const pick = (id) => { if (!S.order.includes(id)) { S.order.push(id); view.markOrder(S.order); render(); } };
-  goalTap = pick;
-  render();
 }
 
-function segment(i) {
-  const from = i === 0 ? 'start' : S.order[i - 1], to = S.order[i];
+function segment(i, to, goalPick) {
+  const from = i === 0 ? 'start' : S.order[i - 1];
   const cands = data.segments[`${from}>${to}`];
-  choose({ title: `구간 ${i + 1} / ${S.order.length}: ${goalName(from)} → ${goalName(to)}`, sub: '숫자와 움직임을 보고 마음에 드는 경로를 골라 주세요.', cands, from: goalPos(from) }, (r) => {
-    S.segments.push({ index: i, from, to, ...r });
+  choose({ title: `구간 ${i + 1} / ${data.goals.length}: ${goalName(from)} → ${goalName(to)}`, sub: '숫자와 움직임을 보고 마음에 드는 경로를 골라 주세요. 결정하기 전에 위 화면에서 다른 목적지를 누르면 그곳으로 바꿀 수 있습니다.', cands, from: goalPos(from) }, (r) => {
+    goalTap = null; S.order.push(to);
+    S.segments.push({ index: i, from, to, ...goalPick, ...r });
     const c = cands.find((x) => x.id === r.chosen);
     view.showCandidates([{ id: c.id, points: c.points, color: '#1f2430' }]);
     panel.innerHTML = '<p class="muted">로봇이 고른 경로로 움직이는 중…</p>';
     view.setTip(goalPos(from));
-    view.play(c.points, Math.min(c.time_s, 2), () => (i + 1 < S.order.length ? segment(i + 1) : survey()));
+    view.play(c.points, Math.min(c.time_s, 2), () => (i + 1 < data.goals.length ? pickGoal(i + 1) : survey()));
   });
 }
 
@@ -164,7 +165,7 @@ function survey() {
   view.showCandidates([]);
   panel.innerHTML = `<h2>마지막 질문</h2>
     <label>경로를 고를 때 가장 중요하게 본 것</label>${radios('path_reason', PATH_REASONS)}
-    <label>방문 순서를 정한 기준</label>${radios('order_reason', ORDER_REASONS)}
+    <label>다음 목적지를 고른 기준</label>${radios('order_reason', ORDER_REASONS)}
     ${likert('clarity', '로봇이 무엇을 하려는지 알기 쉬웠나요?')}
     ${likert('security', '로봇 움직임이 안전하게 느껴졌나요?')}
     ${likert('frustration', '답답하거나 짜증이 났나요?')}
