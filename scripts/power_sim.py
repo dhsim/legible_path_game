@@ -1,13 +1,14 @@
 """표본 크기 모의 실험: 실제 카드 데이터(public/data/paths.json)에 가상의 참가자를 넣고 조건부 로짓으로 다시 추정한다.
 
 참가자마다 방문 순서는 무작위, 구간마다 카드 묶음 버전도 무작위(화면과 같은 방식). 세 숫자는 구간 평균을 빼고
-전체에서 구한 고정 표준편차로 나눈다(설문·분석 계획의 주 분석과 같은 방식). 검정은 사람 단위로 묶은 표준오차와
+전체에서 구한 고정 표준편차로 나눈다(설문·분석 계획의 주 분석과 같은 방식). --sd 를 주면 그 값으로 나눠,
+카드 묶음이 다른 두 데이터를 원래 단위(초, cm)로 같은 효과 크기에서 비교한다. 검정은 사람 단위로 묶은 표준오차와
 세 가중치 Holm 보정(유의수준 5%). 반복 R 번의 검출 비율은 몬테카를로 오차가 있다(검출 비율 p 의 표준오차 √(p(1−p)/R)).
 
 시나리오
   base    모든 사람이 세 숫자를 저울질(평균 가중치 ±beta, 사람 간 표준편차 het)
   ana     ana 비율의 사람이 최소 여유 거리를 보지 않음(가중치 0). 평균 가중치 추정이 얼마나 줄어드는지도 출력
-usage: python -I scripts/power_sim.py [--beta 0.25 0.5] [--het 0 0.5] [--n 30 50 80 120] [--reps 200] [--scenario base|ana] [--ana 0.3] [--seed 1]
+usage: python -I scripts/power_sim.py [--beta 0.25 0.5] [--het 0 0.5] [--n 30 50 80 120] [--reps 200] [--scenario base|ana] [--ana 0.3] [--seed 1] [--sd 0.73 9.79 2.36]
 필요: numpy, scipy (pip install numpy scipy)
 """
 import argparse, json, pathlib
@@ -18,14 +19,14 @@ K = ['time_s', 'motion_cm', 'clearance_cm']
 SIGN = np.array([-1.0, -1.0, 1.0])   # 좋은 방향: 시간·거리는 작을수록, 여유는 클수록
 
 
-def load(path):
+def load(path, sd=None):
     d = json.load(open(path))
     segs = {}
     for key, e in d['segments'].items():
         by = {c['id']: c for c in e['cards']}
         segs[key] = [np.array([[by[i][m] for m in K] for i in s], float) for s in e['sets']]
     dev = np.vstack([x - x.mean(0) for sets in segs.values() for x in sets])
-    sd = dev.std(0)
+    sd = dev.std(0) if sd is None else np.array(sd, float)
     Z = {k: [(x - x.mean(0)) / sd for x in sets] for k, sets in segs.items()}
     return d, Z, sd, dev
 
@@ -76,10 +77,11 @@ def main():
     ap.add_argument('--scenario', choices=['base', 'ana'], default='base')
     ap.add_argument('--ana', type=float, default=0.3)
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--sd', type=float, nargs=3, help='표준화에 쓸 시간·거리·여유 표준편차(없으면 이 데이터에서 계산)')
     a = ap.parse_args()
-    d, Z, sd, dev = load(a.data)
+    d, Z, sd, dev = load(a.data, a.sd)
     goals = [g['id'] for g in d['goals']]
-    print(f"data {d['version']} hash {d['hash'][:12]}  sets {sum(len(s) for s in Z.values())}  within-set SD {np.round(sd, 2)}")
+    print(f"data {d['version']} hash {d['hash'][:12]}  sets {sum(len(s) for s in Z.values())}  within-set SD {np.round(dev.std(0), 2)}  scale {np.round(sd, 2)}")
     print('corr of within-set deviations:\n', np.round(np.corrcoef(dev.T), 2))
     ana = a.ana if a.scenario == 'ana' else 0.0
     rng = np.random.default_rng(a.seed)

@@ -8,7 +8,7 @@
 
 ```bash
 npm install
-npm run paths           # public/data/paths.json (로봇 경로 후보) 계산, 수 분 걸림
+npm run paths           # public/data/paths.json (로봇 경로 후보) 계산, 32스레드 PC 에서 약 20분 걸림(결과는 실행마다 같음)
 npm run dev             # http://localhost:5173/?dryrun=1 로 열기
 npm test                # 자동 검사 전체(기구학, 시간 배분, 경로 데이터, 응답 검사, 저장 서버, 화면 글)
 ```

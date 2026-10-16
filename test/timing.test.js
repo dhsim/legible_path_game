@@ -6,7 +6,7 @@ import { VEL, ACC } from '../lib/robot.js';
 
 // 화면은 lib/timing.js 의 시간 배분대로 재생한다. 실제 경로 데이터의 모든 후보에서 그 재생이 관절 한계를 지키는지 본다.
 const d = JSON.parse(readFileSync(new URL('../public/data/paths.json', import.meta.url), 'utf8'));
-const all = [...Object.values(d.segments).flatMap((e) => e.cards), ...d.practice.cards];
+const all = [...Object.values(d.segments).flatMap((s) => s.cards), ...d.practice.cards];
 
 test('재생 시각은 저장된 시각 t 와 같음(카드의 이동 시간과 화면 재생이 같은 계산)', () => {
   for (const c of all) {
