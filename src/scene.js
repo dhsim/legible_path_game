@@ -1,29 +1,51 @@
-// three.js 장면: 작업대, 단순화한 로봇 팔(시제품용 도형), 철골 기둥, 목적지, 경로 후보 선.
+// three.js 장면: 작업대, 두산 M0609(공식 메시), 비계 틀·봉·상자, 목적지, 경로 후보 선.
+// 장면 안의 좌표는 로봇 받침 기준(m, z 가 위). 루트 그룹을 돌려 three.js(y 가 위)에 맞춘다.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { JOINTS, TOOL_LEN, TOOL_R, toolTip } from '../lib/robot.js';
+import { timeProfile, poseAt } from '../lib/timing.js';
 
-const SHOULDER = new THREE.Vector3(0, 0.18, 0);
-const L1 = 0.4, L2 = 0.37;   // 시제품용 팔 길이(m), 실제 로봇 값 아님
+const MODEL_URL = '/models/m0609/m0609.glb';
+// 카메라 시점(로봇 좌표): 뒤쪽은 틀이 없어 앞쪽 목적지가 잘 보인다
+const VIEWS = {
+  back: { pos: [-1.6, -0.45, 1.7], target: [0.15, 0, 0.3] },
+  top: { pos: [0.05, 0, 2.7], target: [0.05, 0, 0.2] },
+  side: { pos: [0.2, -2.3, 0.95], target: [0.15, 0, 0.35] },
+};
+const toThree = ([x, y, z]) => new THREE.Vector3(x, z, -y);   // 루트 그룹 회전과 같은 변환(카메라용)
+
+// 로봇 팔 관절 계층. 관절 원점은 lib/robot.js 와 같은 값(테스트로 순기구학과 일치를 확인함)
+export function buildArm() {
+  const links = [new THREE.Group()], joints = [];
+  for (const j of JOINTS) {
+    const origin = new THREE.Group();
+    origin.position.set(...j.xyz);
+    origin.rotation.set(j.rpy[0], j.rpy[1], j.rpy[2], 'ZYX');   // URDF rpy: Rz(yaw)·Ry(pitch)·Rx(roll)
+    const joint = new THREE.Group();
+    origin.add(joint); links[links.length - 1].add(origin);
+    joints.push(joint); links.push(joint);
+  }
+  return { links, setPose: (q) => q.forEach((v, i) => { joints[i].rotation.z = v; }) };
+}
 
 function label(text) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = '#ffffff'; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#222'; g.font = 'bold 36px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 32, 34);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
-  s.scale.set(0.06, 0.06, 1);
+  g.fillStyle = '#222'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 32, 34);
+  // 화면 크기 기준으로 일정하게 보이게(멀리 있어도 읽히게)
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, sizeAttenuation: false }));
+  s.scale.set(0.055, 0.055, 1); s.renderOrder = 10;
   return s;
 }
-
-function link(radius, color) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 1, 20), new THREE.MeshStandardMaterial({ color }));
+// a→b 를 잇는 봉(로봇 좌표). 충돌 계산과 같은 캡슐(양 끝이 반구) 모양
+function rod(a, b, r, material) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = new THREE.Vector3().subVectors(B, A);
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, d.length(), 4, 12), material);
+  m.position.copy(A).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
   return m;
-}
-function placeLink(mesh, a, b) {
-  const d = new THREE.Vector3().subVectors(b, a);
-  mesh.position.copy(a).addScaledVector(d, 0.5);
-  mesh.scale.set(1, d.length(), 1);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
 }
 
 export function createScene(container, data, opts = {}) {
@@ -33,110 +55,135 @@ export function createScene(container, data, opts = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e9edf2');
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 20);
-  camera.position.set(1.05, 1.0, 1.15);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 0.25, 0); controls.enablePan = false; controls.minDistance = 0.8; controls.maxDistance = 2.6;
-  controls.maxPolarAngle = Math.PI * 0.48; controls.update();
-  scene.add(new THREE.HemisphereLight('#ffffff', '#8a7f70', 1.2));
-  const sun = new THREE.DirectionalLight('#ffffff', 1.2); sun.position.set(1, 2, 1); scene.add(sun);
+  controls.enablePan = false; controls.minDistance = 0.8; controls.maxDistance = 3.6; controls.maxPolarAngle = Math.PI * 0.49;
+  function setView(name) {
+    const v = VIEWS[name] || VIEWS.back;
+    camera.position.copy(toThree(v.pos)); controls.target.copy(toThree(v.target)); controls.update();
+  }
+  setView('back');
+  scene.add(new THREE.HemisphereLight('#ffffff', '#8a7f70', 1.3));
+  const sun = new THREE.DirectionalLight('#ffffff', 1.4); sun.position.set(1, 2.5, 1.5); scene.add(sun);
 
-  const desk = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.04, 1.5), new THREE.MeshStandardMaterial({ color: '#d9b98c' }));
-  desk.position.y = -0.02; scene.add(desk);
-  const towerMat = new THREE.MeshStandardMaterial({ color: '#b9c0c8', transparent: true, opacity: 0.55 });
-  for (const t of data.towers) {
-    const size = t.max.map((v, i) => v - t.min[i]);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(...size), towerMat);
-    m.position.set(...t.min.map((v, i) => v + size[i] / 2)); scene.add(m);
-    const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: '#7d8691' }));
-    e.position.copy(m.position); scene.add(e);
+  const root = new THREE.Group();
+  root.rotation.x = -Math.PI / 2;   // 로봇 z(위) → three.js y(위)
+  scene.add(root);
+
+  // 작업대
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.9, 0.04), new THREE.MeshStandardMaterial({ color: '#d9b98c' }));
+  desk.position.z = -0.02; root.add(desk);
+  // 장애물
+  const steel = new THREE.MeshStandardMaterial({ color: '#c3cad2', metalness: 0.2, roughness: 0.6 });   // 굵기는 충돌 계산 값 그대로
+  const dark = new THREE.MeshStandardMaterial({ color: '#7a838e', metalness: 0.2, roughness: 0.6 });
+  for (const o of data.obstacles.rods) root.add(rod(o.a, o.b, o.r, o.kind === 'hanging' ? dark : steel));
+  const wood = new THREE.MeshStandardMaterial({ color: '#c8a26a' });
+  for (const b of data.obstacles.boxes) {
+    const size = b.max.map((v, i) => v - b.min[i]);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(...size), wood);
+    m.position.set(...b.min.map((v, i) => v + size[i] / 2)); root.add(m);
   }
 
-  // 로봇 팔
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.18, 24), new THREE.MeshStandardMaterial({ color: '#f4f4f4' }));
-  base.position.y = 0.09; scene.add(base);
-  const upper = link(0.035, '#f4f4f4'), fore = link(0.03, '#f4f4f4');
-  const tool = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 16), new THREE.MeshStandardMaterial({ color: '#3a3f47' }));
-  scene.add(upper, fore, tool);
-  function setTip(p) {
-    const t = new THREE.Vector3(...p);
-    const yaw = Math.atan2(t.z, t.x), r = Math.hypot(t.x, t.z), h = t.y - SHOULDER.y;
-    const d = Math.min(Math.max(Math.hypot(r, h), Math.abs(L1 - L2) + 1e-3), L1 + L2 - 1e-3);
-    const a1 = Math.atan2(h, r) + Math.acos((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d));
-    const elbow = new THREE.Vector3(Math.cos(yaw) * L1 * Math.cos(a1), L1 * Math.sin(a1), Math.sin(yaw) * L1 * Math.cos(a1)).add(SHOULDER);
-    placeLink(upper, SHOULDER, elbow); placeLink(fore, elbow, t); tool.position.copy(t);
-  }
-  setTip(data.start);
+  // 로봇 팔: 관절 계층을 먼저 만들고 메시는 내려받는 대로 붙인다
+  const arm = buildArm();
+  root.add(arm.links[0]);
+  const toolMat = new THREE.MeshStandardMaterial({ color: '#3a3f47' });
+  const tool = new THREE.Mesh(new THREE.CylinderGeometry(TOOL_R, TOOL_R, TOOL_LEN, 12), toolMat);
+  tool.rotation.x = Math.PI / 2; tool.position.z = TOOL_LEN / 2; arm.links[6].add(tool);
+  new GLTFLoader().load(MODEL_URL, (gltf) => {
+    const parts = [];
+    gltf.scene.traverse((o) => { if (o.isMesh) parts.push(o); });
+    for (const o of parts) {
+      const k = Number(/^link_(\d)/.exec(o.name)?.[1] ?? /link_(\d)/.exec(o.parent?.name || '')?.[1]);
+      if (!(k >= 0 && k <= 6)) continue;
+      o.removeFromParent(); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
+      arm.links[k].add(o);
+    }
+  }, undefined, (e) => console.error('robot model failed to load', e));
 
-  // 목적지
+  // 목적지: 점, 이름, 칸으로 들어가는 방향(모든 후보가 같은 진입 직선)
   const goalMeshes = new Map();
   for (const g of data.goals) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.028, 20, 16), new THREE.MeshStandardMaterial({ color: '#8a94a6' }));
-    m.position.set(...g.pos); m.userData.goalId = g.id; scene.add(m);
-    const tag = label(g.name || g.id); tag.position.set(g.pos[0], g.pos[1] + 0.07, g.pos[2]); scene.add(tag);
-    // 휴대폰에서 누르기 쉽게 보이는 점보다 큰, 보이지 않는 누름 영역
-    const hit = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
-    hit.position.copy(m.position); hit.userData.goalId = g.id; scene.add(hit);
-    goalMeshes.set(g.id, { mesh: m, hit, tag, name: g.name || g.id });
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.022, 20, 16), new THREE.MeshStandardMaterial({ color: '#8a94a6' }));
+    m.position.set(...g.pos); root.add(m);
+    const back = g.pos.map((v, i) => v - g.dir[i] * 0.1);
+    const lane = rod(back, g.pos, 0.004, new THREE.MeshBasicMaterial({ color: '#8a94a6' })); root.add(lane);
+    const tag = label(g.name || g.id); tag.position.set(g.pos[0], g.pos[1], g.pos[2] + 0.07); root.add(tag);
+    goalMeshes.set(g.id, { mesh: m, lane, tag, name: g.name || g.id });
   }
   function markOrder(order) {
-    for (const [id, { mesh, tag, name }] of goalMeshes) {
-      const k = order.indexOf(id);
-      mesh.material.color.set(k >= 0 ? '#f28c28' : '#8a94a6');
+    for (const [id, { mesh, lane, tag, name }] of goalMeshes) {
+      const k = order.indexOf(id), color = k >= 0 ? '#f28c28' : '#8a94a6';
+      mesh.material.color.set(color); lane.material.color.set(color);
       tag.material.map.dispose(); tag.material.map = label(k >= 0 ? String(k + 1) : name).material.map;
     }
   }
 
-  // 경로 선
+  // 경로 선: 저장된 관절 경로를 따라가며 툴 끝 위치를 이어 그린다(재생과 같은 보간)
+  const tipLine = (qs) => {
+    const pts = [];
+    for (let k = 1; k < qs.length; k++) for (let i = 0; i < 8; i++) pts.push(toolTip(qs[k - 1].map((v, j) => v + (qs[k][j] - v) * (i / 8))));
+    pts.push(toolTip(qs[qs.length - 1]));
+    return pts.map((p) => new THREE.Vector3(...p));
+  };
   let lines = [];
-  function showCandidates(cands) {   // cands: [{id, points, color}]
-    lines.forEach((l) => scene.remove(l)); lines = [];
+  function showCandidates(cands) {   // cands: [{id, q, color}]. 휴대폰에서도 보이게 지름 1cm 관으로 그린다
+    lines.forEach((l) => { root.remove(l); l.geometry.dispose(); l.material.dispose(); }); lines = [];
     for (const c of cands) {
-      const g = new THREE.BufferGeometry().setFromPoints(c.points.map((p) => new THREE.Vector3(...p)));
-      const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: c.color, transparent: true, opacity: 0.85 }));
-      l.userData.id = c.id; scene.add(l); lines.push(l);
+      const pts = tipLine(c.q);
+      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * 2, 0.005, 6, false);
+      const l = new THREE.Mesh(tube, new THREE.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.9 }));
+      l.userData.id = c.id; root.add(l); lines.push(l);
     }
   }
   function highlight(id) {
-    for (const l of lines) l.material.opacity = id == null || l.userData.id === id ? 0.95 : 0.2;
+    for (const l of lines) l.material.opacity = id == null || l.userData.id === id ? 0.95 : 0.18;
   }
 
-  // 경로 재생. 화면이 가려져 프레임이 멈춰도 정해진 시간 뒤에는 타이머로 마무리해 진행이 멈추지 않게 한다.
+  // 경로 재생: 경로 계산과 같은 시간 배분(lib/timing.js)으로 가감속까지 그대로 재생한다(speed 배속).
+  // 화면이 가려져 프레임이 멈춰도 정해진 시간 뒤 타이머로 마무리한다.
   let anim = null, current = null;
-  function play(points, seconds, onDone) {
-    const t0 = performance.now(), n = points.length - 1, token = {};
+  const profiles = new Map();
+  const profile = (c) => { if (!profiles.has(c.id)) profiles.set(c.id, timeProfile(c.q)); return profiles.get(c.id); };
+  function play(c, onDone, speed = 1) {
+    const prof = profile(c), t0 = performance.now(), dur = prof.denseT[prof.denseT.length - 1] / speed, token = {};
     current = token;
     const finish = () => {
       if (current !== token) return;   // 그 사이 다른 재생이 시작됨
-      current = null; anim = null; setTip(points[n]); onDone?.();
+      current = null; anim = null; arm.setPose(c.q[c.q.length - 1]); onDone?.();
     };
     anim = (now) => {
-      // 첫 프레임 시각이 t0 보다 앞설 수 있어 0~1 로 묶는다
-      const u = Math.min(Math.max((now - t0) / (seconds * 1000 || 1), 0), 1), f = u * n, i = Math.min(Math.max(Math.floor(f), 0), n - 1), w = f - i;
-      setTip(points[i].map((v, k) => v + (points[i + 1][k] - v) * w));
-      if (u >= 1) finish();
+      const sec = Math.min(Math.max((now - t0) / 1000, 0), dur) * speed;
+      arm.setPose(poseAt(prof, sec));
+      if (sec >= dur * speed) finish();
     };
-    setTimeout(finish, seconds * 1000 + 300);
+    setTimeout(finish, dur * 1000 + 300);
   }
   // 재생 중단: 남은 프레임과 완료 콜백을 무효로 한다(화면을 넘길 때 이전 재생이 팔을 끌고 가지 않게)
   function stop() { current = null; anim = null; }
+  arm.setPose(data.start.q);
 
-  // 목적지 누르기
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  // 목적지 누르기: 누른 점에서 화면상 가장 가까운 목적지(TAP_PX 이내). 휴대폰 손가락 크기에 맞춤
+  const TAP_PX = 30, v = new THREE.Vector3();
   let down = null;   // 화면을 돌린 뒤 손을 뗀 것은 누름으로 치지 않음
   renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', (e) => {
     const onGoalTap = opts.onGoalTap?.();
     if (!onGoalTap || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const r = renderer.domElement.getBoundingClientRect();
-    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects([...goalMeshes.values()].map((g) => g.hit))[0];
-    if (hit) onGoalTap(hit.object.userData.goalId);
+    let best = null, bestD = TAP_PX;
+    for (const [id, { mesh, tag }] of goalMeshes) for (const o of [mesh, tag]) {   // 점과 이름표 중 가까운 쪽
+      o.getWorldPosition(v).project(camera);
+      const d = Math.hypot(r.left + ((v.x + 1) / 2) * r.width - e.clientX, r.top + ((1 - v.y) / 2) * r.height - e.clientY);
+      if (v.z < 1 && d < bestD) { bestD = d; best = id; }
+    }
+    if (best) onGoalTap(best);
   });
 
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
-    renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    renderer.setSize(w, h); camera.aspect = w / h;
+    camera.zoom = Math.min(1, camera.aspect / 1.5);   // 휴대폰 세로처럼 좁은 화면에서는 시야를 넓혀 양옆 목적지가 잘리지 않게
+    camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(container); resize();
   renderer.setAnimationLoop((now) => {
@@ -144,5 +191,5 @@ export function createScene(container, data, opts = {}) {
     controls.update(); renderer.render(scene, camera);
   });
 
-  return { setTip, markOrder, showCandidates, highlight, play, stop };
+  return { setPose: arm.setPose, markOrder, showCandidates, highlight, play, stop, setView };
 }

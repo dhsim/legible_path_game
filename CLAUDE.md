@@ -9,12 +9,13 @@ HRI(CSI6501) 팀 프로젝트입니다. 사람이 로봇(두산 M0609)의 목적
 
 ## 구성
 
-실행 방법과 폴더 설명은 [README.md](README.md) 에 있습니다. 지금은 시제품이라 로봇과 장면은 단순 도형, 경로는 임시 데이터입니다.
+실행 방법과 폴더 설명은 [README.md](README.md) 에 있습니다. 지금은 시제품이라 장면은 콘셉트이고, 로봇은 두산 M0609 공식 공개 모델, 경로는 `scripts/make_paths.mjs` 로 계산합니다.
 
 - `src/`: three.js 화면과 진행 흐름
 - `api/`: 응답을 저장하는 서버리스 함수 (MongoDB Atlas)
 - `lib/`: 화면과 API 가 함께 쓰는 설정값, 성향 점수, 응답 검사
-- `scripts/`: 경로 데이터 생성 (실제 경로 계산 스크립트도 여기에 둠)
+- `scripts/`: 로봇 경로 후보 계산(`make_paths.mjs`), 공식 메시 변환(`convert_m0609_mesh.py`)
+- `public/models/m0609/`: 두산 공식 메시(GLB)와 라이선스
 - `test/`: 단위 테스트 (`npm test`)
 
 ## 반드시 지킬 것

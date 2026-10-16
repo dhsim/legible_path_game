@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "paths:mock": "node scripts/make_mock_paths.mjs",
+    "paths": "node scripts/make_paths.mjs",
     "test": "node --test"
   },
   "dependencies": {

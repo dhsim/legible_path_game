@@ -2,13 +2,13 @@
 
 사람이 로봇의 목적지 방문 순서와 구간별 경로를 고르는 휴대폰 웹 게임입니다(HRI CSI6501 팀 프로젝트).
 
-지금은 시제품입니다. 로봇 팔과 장면은 단순한 도형이고, 경로 후보는 화면과 저장 흐름을 시험하기 위한 임시 데이터입니다. 실제 로봇 모델과 경로 계산은 팀 회의에서 정한 뒤 바꿉니다.
+지금은 시제품입니다. 로봇은 두산 M0609 공식 공개 모델이고, 장면(로봇을 두른 선반 틀, 봉, 상자)은 콘셉트입니다. 경로 후보는 이 장면에서 실제 기구학과 충돌 검사로 계산한 것이며, 실제 공장 데이터가 아닙니다. 장면과 숫자의 정의는 팀 회의에서 정한 뒤 바꿀 수 있습니다.
 
 ## 로컬에서 실행
 
 ```bash
 npm install
-npm run paths:mock      # public/data/paths.json (임시 경로) 생성
+npm run paths           # public/data/paths.json (로봇 경로 후보) 계산, 수 분 걸림
 npm run dev             # http://localhost:5173/?dryrun=1 로 열기
 npm test                # 성향 점수, 응답 검사, API 테스트
 ```
@@ -43,8 +43,8 @@ Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB
 - `api/start.js`: 시작한 세션 등록(`sessions` 컬렉션). 제출(`submissions`)이 없는 세션이 중도 이탈입니다
 - `api/_shared.js`: 두 서버 함수가 함께 쓰는 DB 연결과 요청 읽기(`_` 로 시작해 주소로 열리지 않음)
 - `lib/`: 화면과 API 가 함께 쓰는 설정값(`config.js`), 성향 점수(`scoring.js`), 응답 검사(`validate.js`)
-- `scripts/make_mock_paths.mjs`: 임시 경로 데이터 생성
-- `public/data/paths.json`: 경로 후보 데이터(생성 결과)
+- `scripts/make_paths.mjs`: 장면(콘셉트 비계 틀)과 두산 M0609 경로 후보 계산(충돌 검사, 시간 배분, 후보 고르기)
+- `public/data/paths.json`: 경로 후보 데이터(계산 결과)
 - `test/`: 단위 테스트
 
 저장되는 항목과 규칙은 [GUIDELINES.md](GUIDELINES.md) 4절을 따릅니다.
