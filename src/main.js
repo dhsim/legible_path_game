@@ -2,6 +2,7 @@
 import { createScene } from './scene.js';
 import { STUDY_VERSION, CONDITIONS, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS, MAX_PLAYS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
+import { TYPE_TEXT } from './result_text.js';
 import { validateSubmission } from '../lib/validate.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
@@ -202,6 +203,29 @@ async function submit() {
   }
 }
 
+// 이번 판 기록으로 만든 개인 문단: 방문 순서, 기준별로 가장 좋은 후보를 고른 횟수, 목적지 바꾸기, 재생, 오래 고민한 구간
+function myChoices(chosen) {
+  const best = { time_s: 0, clearance_cm: 0, motion_cm: 0 };
+  S.segments.forEach((s, k) => {
+    const cands = data.segments[`${s.from}>${s.to}`];
+    for (const m of METRICS) {
+      const vals = cands.map((c) => c[m.key]), top = m.better === 'asc' ? Math.min(...vals) : Math.max(...vals);
+      if (chosen[k][m.key] === top) best[m.key] += 1;
+    }
+  });
+  const n = S.segments.length;
+  const switches = S.segments.reduce((a, s) => a + s.goal_events.length - 1, 0);
+  const plays = S.segments.reduce((a, s) => a + s.play_events.length, 0);
+  const longest = S.segments.reduce((a, s) => (s.decision_ms > a.decision_ms ? s : a), S.segments[0]);
+  const route = ['start', ...S.order].map(goalName).join(' → ');
+  return `<ul>
+    <li>방문 순서: ${esc(route)}</li>
+    <li>${n}구간 중 가장 빠른 길 <b>${best.time_s}번</b>, 장애물과 가장 먼 길 <b>${best.clearance_cm}번</b>, 가장 적게 움직이는 길 <b>${best.motion_cm}번</b>을 골랐어요.</li>
+    <li>${switches ? `목적지를 <b>${switches}번</b> 바꿔 보며 순서를 고민했어요.` : '목적지를 한 번도 바꾸지 않고 바로 정했어요.'}</li>
+    <li>경로를 <b>${plays}번</b> 재생해 봤고, 가장 오래 고민한 구간은 ${esc(goalName(longest.from))} → ${esc(goalName(longest.to))} (${Math.round(longest.decision_ms / 100) / 10}초)였어요.</li>
+  </ul>`;
+}
+
 function result(notice) {
   const chosen = S.segments.map((s) => data.segments[`${s.from}>${s.to}`].find((c) => c.id === s.chosen));
   const r = tendency(S.segments.map((s) => {
@@ -213,10 +237,15 @@ function result(notice) {
     return `<label>${name} ${v == null ? '<span class="muted">(비교할 선택 부족)</span>' : Math.round(v)}</label><div class="bar"><i style="width:${v ?? 0}%"></i></div>`;
   }).join('');
   const total = (k) => Math.round(chosen.reduce((a, c) => a + c[k], 0) * 10) / 10;
-  panel.innerHTML = `<h1>${esc(r.name)}</h1><p>${esc(r.line)}</p>${bars}
+  const text = TYPE_TEXT[r.type];
+  panel.innerHTML = `<div class="result"><p class="muted">나의 경로 유형</p><h1>${esc(r.name)}${text ? `<br><small>${esc(text.title)}</small>` : ''}</h1><p>${esc(r.line)}</p>${bars}
+    <h3>이번 판에서 이런 선택을 했어요</h3>${myChoices(chosen)}
     <p>내가 만든 최종 경로: 총 이동 시간 <b>${total('time_s')}초</b>, 총 움직임량 <b>${total('motion_cm')}cm</b>, 가장 가까웠던 장애물 <b>${Math.min(...chosen.map((c) => c.clearance_cm))}cm</b></p>
     <button id="replay">최종 경로 다시 보기</button>
-    <p class="note">이번 경로 선택을 요약한 것이며, 성격이나 실제 안전성을 잰 검사는 아닙니다.</p>
+    ${text ? `<h3>이 유형은요</h3>${text.about.map((t) => `<p>${esc(t)}</p>`).join('')}
+    <h3>잘 맞는 일터</h3><p>${esc(text.match)}</p>
+    <h3>다음 판에서 해 볼 것</h3><p>${esc(text.tip)}</p>` : ''}
+    <p class="note">이번 경로 선택을 요약한 것이며, 성격이나 실제 안전성을 잰 검사는 아닙니다.</p></div>
     ${notice ? `<p class="muted">${esc(notice)}</p>` : '<p class="muted">참여해 주셔서 고맙습니다.</p>'}`;
   const replay = () => {
     view.showCandidates(chosen.map((c) => ({ id: c.id, points: c.points, color: '#1f2430' })));
