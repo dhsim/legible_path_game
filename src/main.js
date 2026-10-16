@@ -112,7 +112,7 @@ function intro() {
 
 // 카드 내용(이름 + 숫자 세 개). 숫자를 숨긴 조건이면 이름만.
 const cardHtml = (s, c, extra = '') => `<div class="card${extra}" data-id="${s.cand_id}"><div class="head"><span class="swatch" style="background:${s.color}"></span>${L.route(s.label)}</div>
-  ${SHOW_NUMBERS ? `<div class="nums">${METRICS.map((m) => `<div>${metric(m)[0]}<b>${c[m.key]}${metric(m)[1]}</b></div>`).join('')}</div>` : ''}</div>`;
+  ${SHOW_NUMBERS ? `<div class="nums">${METRICS.map((m) => `<div>${metric(m)[0]}<b>${m.key === 'time_s' ? c[m.key].toFixed(1) : c[m.key]}${metric(m)[1]}</b></div>`).join('')}</div>` : ''}</div>`;
 
 // 후보 카드 화면. 구간의 카드 묶음(버전) 중 하나를 무작위로 고르고, 이름(A/B/C), 색, 위치도 참가자마다 섞는다.
 function choose({ title, sub, entry, from }, done) {
@@ -315,7 +315,7 @@ function result(notice) {
   const text = TYPE_TEXT[lang][r.type], name = lang === 'en' ? EN_TYPES[r.type ?? 'none'] : r;   // 한국어 유형 이름은 scoring.js 가 돌려준 것
   panel.innerHTML = `<div class="result"><p class="muted">${L.myType}</p><h1>${esc(name.name)}${text ? `<br><small>${esc(text.title)}</small>` : ''}</h1><p>${esc(name.line)}</p>${bars}
     <h3>${L.choicesTitle}</h3>${myChoices(chosen)}
-    <p>${L.finalRoute(total('time_s'), total('motion_cm'), Math.min(...chosen.map((c) => c.clearance_cm)))}</p>
+    <p>${L.finalRoute(total('time_s').toFixed(1), total('motion_cm'), Math.min(...chosen.map((c) => c.clearance_cm)))}</p>
     <button id="replay">${L.replay(REPLAY_SPEED)}</button>
     ${text ? `<h3>${L.aboutTitle}</h3>${text.about.map((t) => `<p>${esc(t)}</p>`).join('')}` : ''}
     <p class="note">${L.disclaimer}</p></div>
