@@ -28,6 +28,14 @@ npm test                # 성향 점수, 응답 검사, API 테스트
 
 Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB_URI`, `MONGODB_DB` 를 넣습니다. 화면은 정적 파일로, `api/submit.js` 는 서버 함수로 배포됩니다.
 
+## 로봇 모델
+
+두산 M0609 는 두산이 공개한 공식 모델(BSD-3)을 씁니다. 출처, 커밋, 라이선스 원문은 `public/models/m0609/LICENSE.txt` 에 있습니다. 회사 내부 메시와 코드는 넣지 않습니다.
+
+- 관절 값과 한계: `lib/robot.js` (공식 xacro, MoveIt 설정에서 옮김)
+- 화면용 메시: `public/models/m0609/m0609.glb`, 충돌 근사 구: `lib/m0609_spheres.json`
+- 다시 만들기: `python -I scripts/convert_m0609_mesh.py <m0609_white 폴더> public/models/m0609/m0609.glb lib/m0609_spheres.json`
+
 ## 폴더
 
 - `src/`: 화면(three.js 장면 `scene.js`, 진행 흐름 `main.js`)
