@@ -41,11 +41,12 @@ function choice(entry, t) {   // 0번 카드 묶음을 위치 순서대로 보�
   return { set_index: 0, shown, chosen: ids[0], t_shown: t, t_confirm: t + 3000, decision_ms: 1500,
     play_events: [{ cand_id: ids[0], t_start: t + 500, t_end: t + 2000, full: true }], view_changes: 0, hidden_ms: 0 };
 }
-// 연습 이해도 확인: A 를 가장 빠른 카드, B 를 가장 먼 카드로 답하고 정답 여부는 실제 카드 값으로 계산(서버도 다시 계산함)
+// 확인 문제(설문 뒤): A 를 가장 빠른 카드, C 를 가장 적게 움직이는 카드, B 를 가장 먼 카드로 답하고 정답 여부는 실제 카드 값으로 계산(서버도 다시 계산함)
 function practiceCheck() {
   const cards = data.practice.sets[0].map((id) => data.practice.cards.find((c) => c.id === id));
   const isBest = (i, key, sign) => cards[i][key] === sign * Math.max(...cards.map((c) => sign * c[key]));
-  return { fastest: 'A', farthest: 'B', fastest_ok: isBest(0, 'time_s', -1), farthest_ok: isBest(1, 'clearance_cm', 1), t_answer: T - 6000 };
+  return { fastest: 'A', fastest_ok: isBest(0, 'time_s', -1), least_motion: 'C', least_motion_ok: isBest(2, 'motion_cm', -1),
+    farthest: 'B', farthest_ok: isBest(1, 'clearance_cm', 1), t_shown: T + 31000, t_answer: T + 35000 };
 }
 function validSubmission() {
   const order = data.goals.map((g) => g.id);

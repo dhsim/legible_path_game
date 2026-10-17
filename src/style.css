@@ -29,7 +29,7 @@ button:disabled { opacity: 0.4; }
 .likert input { display: none; }
 .likert input:checked + span { font-weight: 700; color: var(--accent); }
 .likert .na { flex: 2; font-size: 13px; }   /* 답하지 않음 */
-.card.static { cursor: default; }   /* 이해도 확인 화면의 카드(누를 수 없음) */
+.card.static { cursor: default; }   /* 확인 문제 화면의 카드(누를 수 없음) */
 .choice { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 6px 0; font-weight: 400; }
 .bar { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); }

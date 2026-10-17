@@ -1,4 +1,4 @@
-// 게임 진행: 시작(동의) → 연습 1구간 → 이해도 확인 → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택)을 목적지 수만큼 → 설문 → 제출 → 성향 결과
+// 게임 진행: 시작(동의) → 연습 1구간 → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택)을 목적지 수만큼 → 설문 → 확인 문제(숫자를 보여 준 조건만) → 제출 → 성향 결과
 import { createScene } from './scene.js';
 import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
@@ -159,35 +159,10 @@ function choose({ title, sub, entry, from }, done) {
 
 function practice() {
   const p = data.practice;
-  choose({ title: L.practiceTitle, sub: L.practiceSub, entry: p, from: p.from.q }, (r, cands) => {
+  choose({ title: L.practiceTitle, sub: L.practiceSub, entry: p, from: p.from.q }, (r) => {
     S.practice = { phase: 'practice', ...r };   // 연습은 결과 점수에 넣지 않지만 표시 배정과 시간은 남긴다
-    if (SHOW_NUMBERS) practiceCheck(r, cands); else { view.setPose(data.start.q); pickGoal(0); }
+    view.setPose(data.start.q); pickGoal(0);
   });
-}
-
-// 연습 뒤 이해도 확인: 방금 본 카드를 다시 보여 주고 "가장 빠른 카드", "장애물에서 가장 먼 카드"를 묻는다. 답한 뒤 정답을 알려 준다.
-function practiceCheck(r, cands) {
-  view.stop();
-  const ordered = [...r.shown].sort((a, b) => a.pos - b.pos), card = (s) => cands.find((c) => c.id === s.cand_id);
-  const bestLabels = (key, better) => {
-    const vals = cands.map((c) => c[key]), top = better === 'asc' ? Math.min(...vals) : Math.max(...vals);
-    return ordered.filter((s) => card(s)[key] === top).map((s) => s.label);
-  };
-  const fastest = bestLabels('time_s', 'asc'), farthest = bestLabels('clearance_cm', 'desc');
-  const ask = (name) => ordered.map((s) => `<label class="choice"><input type="radio" name="${name}" value="${s.label}"> ${L.route(s.label)}</label>`).join('') +
-    `<label class="choice"><input type="radio" name="${name}" value="unknown"> ${L.checkUnknown}</label>`;
-  panel.innerHTML = `<h2>${L.checkTitle}</h2>${ordered.map((s) => cardHtml(s, card(s), ' static')).join('')}
-    <label>${L.checkFastest}</label>${ask('ck_fast')}<label>${L.checkFarthest}</label>${ask('ck_far')}
-    <p id="err" class="error"></p><button class="primary" id="ok">${L.checkSubmit}</button>`;
-  $('ok').onclick = () => {
-    const a = picked('ck_fast'), b = picked('ck_far');
-    if (!a || !b) { $('err').textContent = L.errCheck; return; }
-    S.practice.check = { fastest: a, farthest: b, fastest_ok: fastest.includes(a), farthest_ok: farthest.includes(b), t_answer: now() };
-    panel.querySelectorAll('input').forEach((x) => { x.disabled = true; });
-    $('err').className = 'note'; $('err').textContent = L.checkFeedback(fastest.join(', '), farthest.join(', '));
-    $('ok').textContent = L.checkNext;
-    $('ok').onclick = () => { view.setPose(data.start.q); pickGoal(0); };
-  };
 }
 
 // 다음 목적지 정하기: 위 화면에서 아직 안 들른 목적지를 누르고 "이 목적지로 가기"로 확정하면 그 구간의 카드가 나온다.
@@ -246,22 +221,59 @@ function survey() {
     ${likert('security', L.security)}
     ${likert('frustration', L.frustration)}
     <label for="free">${L.free}</label><textarea id="free" maxlength="500" rows="3"></textarea>
-    <p id="err" class="error"></p><button class="primary" id="ok">${L.submit}</button>`;
+    <p id="err" class="error"></p><button class="primary" id="ok">${SHOW_NUMBERS ? L.next : L.submit}</button>`;
   $('ok').onclick = () => {
     if (frozen) return submit();
-    S.survey = {
+    const sv = {
       path_reason: picked('path_reason'), order_reason: picked('order_reason'), look_at: picked('look_at'),
       clarity: likertValue('clarity'), security: likertValue('security'), frustration: likertValue('frustration'),
       free_text: $('free').value.trim(),
     };
-    S.timestamps.survey_submit = now();
-    const payload = { ...S, study_version: STUDY_VERSION, data_version: data.version, data_hash: data.hash, is_test: IS_TEST, user_agent: navigator.userAgent.slice(0, 300) };
-    const errors = validateSubmission(payload, data);
+    const t = now();
+    // 설문 화면에서 응답 전체를 검사한다(아직 풀지 않은 확인 문제만 빼고). 확인 문제 화면으로 넘어간 뒤에는 설문으로 돌아갈 수 없기 때문
+    const errors = validateSubmission(payloadOf({ ...S, survey: sv, timestamps: { ...S.timestamps, survey_submit: t } }), data).filter((m) => m !== 'practice check invalid');
     if (errors.length) { $('err').textContent = L.errSurvey; console.warn('validation', errors); return; }
-    frozen = payload;
-    panel.querySelectorAll('input, textarea').forEach((x) => { x.disabled = true; });
-    submit();
+    S.survey = sv;
+    S.timestamps.survey_submit = t;
+    if (SHOW_NUMBERS) check(); else finish();
   };
+}
+
+// 확인 문제(숫자를 보여 준 조건만): 본 게임과 설문을 마친 뒤에 연습 카드를 다시 보여 주고 세 숫자를 같은 방식으로 묻는다.
+// 본 게임 앞에 두면 묻는 숫자에 주의가 쏠리고 "숫자를 읽으라"는 신호가 되어 선택에 영향을 줄 수 있어서, 선택이 다 끝난 뒤에 둔다. 정답은 알려 주지 않는다.
+const CHECK = [['fastest', 'time_s', 'asc'], ['least_motion', 'motion_cm', 'asc'], ['farthest', 'clearance_cm', 'desc']];
+function check() {
+  view.showCandidates([]);
+  const pr = S.practice, ordered = [...pr.shown].sort((a, b) => a.pos - b.pos), card = (s) => cardOf(data.practice, s.cand_id);
+  const bestLabels = (key, better) => {
+    const vals = ordered.map((s) => card(s)[key]), top = better === 'asc' ? Math.min(...vals) : Math.max(...vals);
+    return ordered.filter((s) => card(s)[key] === top).map((s) => s.label);
+  };
+  const ask = (name) => ordered.map((s) => `<label class="choice"><input type="radio" name="${name}" value="${s.label}"> ${L.route(s.label)}</label>`).join('') +
+    `<label class="choice"><input type="radio" name="${name}" value="unknown"> ${L.checkUnknown}</label>`;
+  const q = { fastest: L.checkFastest, least_motion: L.checkLeastMotion, farthest: L.checkFarthest };
+  panel.innerHTML = `<h2>${L.checkTitle}</h2><p class="muted">${L.checkIntro}</p>${ordered.map((s) => cardHtml(s, card(s), ' static')).join('')}
+    ${CHECK.map(([k]) => `<label>${q[k]}</label>${ask(`ck_${k}`)}`).join('')}
+    <p id="err" class="error"></p><button class="primary" id="ok">${L.submit}</button>`;
+  const t_shown = now();
+  $('ok').onclick = () => {
+    if (frozen) return submit();
+    const ans = Object.fromEntries(CHECK.map(([k]) => [k, picked(`ck_${k}`)]));
+    if (Object.values(ans).includes(undefined)) { $('err').textContent = L.errCheck; return; }
+    S.practice.check = { ...ans, ...Object.fromEntries(CHECK.map(([k, key, better]) => [`${k}_ok`, bestLabels(key, better).includes(ans[k])])), t_shown, t_answer: now() };
+    finish();
+  };
+}
+
+// 응답을 묶어 검사하고 고정한 뒤 보낸다(설문 또는 확인 문제의 제출 버튼)
+const payloadOf = (s) => ({ ...s, study_version: STUDY_VERSION, data_version: data.version, data_hash: data.hash, is_test: IS_TEST, user_agent: navigator.userAgent.slice(0, 300) });
+function finish() {
+  const payload = payloadOf(S);
+  const errors = validateSubmission(payload, data);
+  if (errors.length) { $('err').textContent = errors.includes('practice check invalid') ? L.errCheck : L.errSurvey; console.warn('validation', errors); return; }
+  frozen = payload;
+  panel.querySelectorAll('input, textarea').forEach((x) => { x.disabled = true; });
+  submit();
 }
 
 async function submit() {

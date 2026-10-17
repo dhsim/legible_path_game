@@ -60,8 +60,9 @@ test('재생 시각은 0 에서 시작해 늘어나기만 하고, 표시 시간�
   }
 });
 
-test('관절 한계 안이고, 공통 구간 번호가 경로 안에 있음', () => {
+test('관절 한계 안이고, 공통 구간 번호가 경로 안에 있고, 세 숫자가 모두 있음(화면의 확인 문제와 서버 검사가 이 값으로 정답을 계산)', () => {
   for (const [, c] of allCards) {
+    assert.ok(['time_s', 'motion_cm', 'clearance_cm'].every((k) => Number.isFinite(c[k])), c.id);
     assert.ok(c.q.every((q) => q.every((v, i) => Math.abs(v) <= LIMITS[i])), c.id);
     assert.ok(c.common[0] >= 0 && c.common[0] < c.common[1] && c.common[1] < c.q.length, c.id);
   }

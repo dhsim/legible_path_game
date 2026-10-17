@@ -9,17 +9,18 @@ const paths = {
   version: 'mock-1', hash: 'h-mock',
   goals: [{ id: 'G1' }, { id: 'G2' }],
   segments: { 'start>G1': entry('start>G1', ['direct', 'over', 'under']), 'G1>G2': entry('G1>G2', ['direct', 'over', 'under']) },
-  practice: { cards: [{ id: 'practice:direct', time_s: 3.1, clearance_cm: 9 }, { id: 'practice:over', time_s: 4.0, clearance_cm: 14 }], sets: [['practice:direct', 'practice:over']] },
+  practice: { cards: [{ id: 'practice:direct', time_s: 3.1, motion_cm: 95, clearance_cm: 9 }, { id: 'practice:over', time_s: 4.0, motion_cm: 80, clearance_cm: 14 }], sets: [['practice:direct', 'practice:over']] },
 };
 const shown = (a, b) => [{ cand_id: a, label: 'A', color: '#e4572e', pos: 0 }, { cand_id: b, label: 'B', color: '#2a9d8f', pos: 1 }];
 const choice = (a, b, chosen, t) => ({ set_index: 0, shown: shown(a, b), chosen, t_shown: t, t_confirm: t + 3000, decision_ms: 1500,
   play_events: [{ cand_id: chosen, t_start: t + 500, t_end: t + 2000, full: true }], view_changes: 1, hidden_ms: 0 });
 const good = () => ({
   submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', nickname: '로봇좋아', age_range: '19~29세', robot_exp: '조금', consent: true,
-  condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.6', data_version: 'mock-1', data_hash: 'h-mock', is_test: true, is_pilot: false, src: 'class',
+  condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.7', data_version: 'mock-1', data_hash: 'h-mock', is_test: true, is_pilot: false, src: 'class',
   viewport: { w: 390, h: 844, dpr: 3 }, order: ['G1', 'G2'],
   practice: { phase: 'practice', ...choice('practice:direct', 'practice:over', 'practice:direct', T - 9000),
-    check: { fastest: 'A', farthest: 'unknown', fastest_ok: true, farthest_ok: false, t_answer: T - 5000 } },   // A=direct 가 더 빠르고 B=over 가 더 멂
+    // 확인 문제는 설문을 낸 뒤(T+20000 이후). A=direct 가 더 빠르고, B=over 가 더 적게 움직이고 더 멂
+    check: { fastest: 'A', fastest_ok: true, least_motion: 'A', least_motion_ok: false, farthest: 'unknown', farthest_ok: false, t_shown: T + 21000, t_answer: T + 25000 } },
   segments: [
     { index: 0, from: 'start', to: 'G1', t_goal_shown: T - 2000, t_goal_commit: T - 400, goal_view_changes: 2, goal_hidden_ms: 0, goal_events: [{ to: 'G2', t: T - 1500 }, { to: 'G1', t: T - 500 }], ...choice('start>G1:direct', 'start>G1:over', 'start>G1:over', T) },
     { index: 1, from: 'G1', to: 'G2', t_goal_shown: T + 3500, t_goal_commit: T + 3900, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [{ to: 'G2', t: T + 3800 }], ...choice('G1>G2:over', 'G1>G2:direct', 'G1>G2:direct', T + 4000) },
@@ -131,16 +132,27 @@ test('설문: 답하지 않음(null)은 받고, 빈칸과 범위 밖은 거부. 
   assert.equal(pickSubmission(good()).survey.security, null);
 });
 
-test('연습 이해도 확인: 숫자를 보여 준 조건에서는 필수, 저장 문서에 남음', () => {
+test('확인 문제: 숫자를 보여 준 조건에서는 필수, 세 숫자 모두 답하고 설문 뒤에 나와야 하며, 저장 문서에 남음', () => {
   const p = good(); delete p.practice.check;
   assert.ok(validateSubmission(p, paths).includes('practice check invalid'));
-  assert.deepEqual(pickSubmission(good()).practice.check, { fastest: 'A', farthest: 'unknown', fastest_ok: true, farthest_ok: false, t_answer: T - 5000 });
+  assert.deepEqual(pickSubmission(good()).practice.check,
+    { fastest: 'A', fastest_ok: true, least_motion: 'A', least_motion_ok: false, farthest: 'unknown', farthest_ok: false, t_shown: T + 21000, t_answer: T + 25000 });
+  const m = good(); delete m.practice.check.least_motion;   // 세 숫자 중 하나를 빠뜨림
+  assert.ok(validateSubmission(m, paths).includes('practice check invalid'));
+  const o = good(); o.practice.check.least_motion_ok = true;   // A 는 더 많이 움직이는데 정답 표시
+  assert.ok(validateSubmission(o, paths).includes('practice check invalid'));
+  const b = good(); b.practice.check.t_shown = T + 19000;   // 설문을 내기 전에 나온 확인 문제
+  assert.ok(validateSubmission(b, paths).includes('practice check invalid'));
   const q = good(); q.practice.check.fastest = 'E';   // 보여 주지 않은 이름
   assert.ok(validateSubmission(q, paths).includes('practice check invalid'));
   const r = good(); r.practice.check.farthest_ok = true;   // unknown 인데 정답 표시
   assert.ok(validateSubmission(r, paths).includes('practice check invalid'));
-  const h = good(); h.condition = 'numbers_hidden';   // 숨김 조건은 config 에 없으면 거부, 있어도 check 가 있으면 거부
-  assert.ok(validateSubmission(h, paths).length > 0);
+  const h = good(); h.condition = 'numbers_hidden';   // 숨김 조건에는 확인 문제가 없어야 함
+  assert.ok(validateSubmission(h, paths).includes('practice check invalid'));
+  const r2 = good(); r2.practice.check.t_answer = T + 20500;   // 화면이 뜨기 전에 답함
+  assert.ok(validateSubmission(r2, paths).includes('practice check invalid'));
+  const mp = structuredClone(paths); delete mp.practice.cards[0].motion_cm;   // 카드 숫자가 없어 정답을 다시 계산할 수 없음
+  assert.ok(validateSubmission(good(), mp).includes('practice check invalid'));
 });
 
 test('재생 기록에 끝까지 봤는지(full)가 없으면 거부', () => {
