@@ -1,6 +1,5 @@
-
-import { VERSION, missions, rng, shuffled, distance, pathStats, routesFor, pathD } from "./core.js";
-const KEY="route-lab-pilot-v1";
+﻿import { VERSION, missions, rng, shuffled, distance, pathStats, routesFor, pathD } from "./core.js";
+const KEY="route-lab-pilot-v2";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const labels=["A","B","C"],colors=["#397bdb","#c26738","#7a60ba"];
@@ -65,7 +64,7 @@ function background(){
 function intro(){
  const m=missions[S.order[S.round]];
  header("임무 "+(S.round+1)+" / 6",m.tag);
- $("#app").innerHTML='<section class="panel intro"><div class="mission-number">'+m.icon+'</div><div class="eyebrow">DELIVERY BRIEF</div><h2>'+m.name+'</h2><p class="brief">'+m.brief+'</p><p class="muted">'+m.note+'</p><div class="callout">'+(S.order[S.round]==="hidden"?'A·B·C를 모두 방문하는 것이 목표가 아닙니다. 후보를 보고 추론해 주세요. 마지막 구간 전 예상 목적지를 한 번 묻습니다.':'세 번의 경로 선택으로 배송을 마칩니다. 후보를 미리 보고 선택을 확정하세요.')+'</div><div class="actions">'+button("준비됐어요 · 시작","mission-start")+'</div><small>필요하면 지금 잠시 쉬어도 좋아요. 결정 시간은 다음 화면부터 기록됩니다.</small></section>';
+ $("#app").innerHTML='<section class="panel intro"><div class="mission-number">'+m.icon+'</div><div class="eyebrow">DELIVERY BRIEF</div><h2>'+m.name+'</h2><p class="brief">'+m.brief+'</p><p class="muted">'+m.note+'</p><div class="callout">'+(S.order[S.round]==="hidden"?'A·B·C를 모두 방문하는 것이 목표가 아닙니다. 후보를 보고 추론해 주세요. 마지막 구간 전 예상 목적지를 한 번 묻습니다.':'경로마다 도착 위치가 다릅니다. 지도 위 경로에 마우스를 올리거나 터치해 비교하고 이동하세요.')+'</div><div class="actions">'+button("준비됐어요 · 시작","mission-start")+'</div><small>필요하면 지금 잠시 쉬어도 좋아요. 결정 시간은 다음 화면부터 기록됩니다.</small></section>';
 }
 function getScene(){
  let training=S.stage==="training",mission=training?"basic":S.order[S.round],seed=S.seed+(S.round+1)*181+S.turn*43;
@@ -81,42 +80,60 @@ function getScene(){
  }else{
   const map=S.sceneOrder[S.round]??0;
   const ys=[[220,220,220],[175,265,220],[270,175,220],[180,185,220],[265,265,220]][map];
-  end=[[285,ys[0]],[480,ys[1]],[690,ys[2]]][training?0:S.turn];
+  end=[[285,ys[0]],[480,ys[1]],[690,ys[2]]][training?0:Math.min(S.turn,2)];
  }
- let result=routesFor(start,end,seed);
+ let result=routesFor(start,end,seed,!training&&!hidden&&S.turn>=2);
+ if(!training&&!hidden&&S.turn>=5)result.routes=result.routes.filter(r=>r.reachesGoal);
  return {...result,mission,training,start,target:hidden?null:target,dests:hidden?dests:null,hidden,final:false,sceneId:(training?"practice":mission)+"-"+S.turn+"-"+seed};
 }
 function svgMap(sc,selected=null,markSelected=true){
  let dest=sc.hidden?sc.dests:[[690,220]];
- return '<svg class="map" viewBox="0 0 800 440" role="img" aria-label="로봇 경로 후보 지도"><defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" fill="none" stroke="#dce6e5" stroke-width=".7"/></pattern></defs><rect width="800" height="440" rx="18" fill="#f1f6f4"/><rect x="18" y="18" width="764" height="404" rx="12" fill="url(#grid)"/>'+
+ return '<svg class="map" viewBox="0 0 800 440" role="group" aria-label="로봇 경로 후보 지도"><defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" fill="none" stroke="#dce6e5" stroke-width=".7"/></pattern></defs><rect width="800" height="440" rx="18" fill="#f1f6f4"/><rect x="18" y="18" width="764" height="404" rx="12" fill="url(#grid)"/>'+
  dest.map((p,i)=>'<g><circle cx="'+p[0]+'" cy="'+p[1]+'" r="24" fill="#fff3d4" stroke="#c6a45a" stroke-width="2"/><text x="'+p[0]+'" y="'+(p[1]+5)+'" text-anchor="middle" fill="#765d29" font-size="15" font-weight="700">'+(sc.hidden?labels[i]:"도착")+'</text>'+(sc.hidden&&S.visited.includes(i)?'<text x="'+p[0]+'" y="'+(p[1]+42)+'" text-anchor="middle" fill="#9a6557" font-size="12">목적지 아님</text>':"")+'</g>').join("")+
  sc.obstacles.map(o=>'<g><circle cx="'+o.x+'" cy="'+o.y+'" r="'+o.r+'" fill="#8c9c9b"/><text x="'+o.x+'" y="'+(o.y+o.r+22)+'" text-anchor="middle" font-size="12" fill="#586c70">장애물</text></g>').join("")+
- sc.routes.map((r,i)=>'<path id="path-'+i+'" d="'+pathD(r.points)+'" fill="none" stroke="'+colors[i]+'" stroke-width="'+(selected===i?6:3)+'" opacity="'+(selected===null||selected===i?1:.3)+'" stroke-linejoin="round" stroke-linecap="round"/><text x="'+r.points[Math.min(1,r.points.length-1)][0]+'" y="'+(r.points[Math.min(1,r.points.length-1)][1]-13-i*4)+'" fill="'+colors[i]+'" font-size="14" font-weight="800">'+(sc.final?"후보 "+(i+1):"경로 "+(i+1))+'</text>').join("")+
+
+ sc.routes.map((r,i)=>{const p=r.points.at(-1),interactive=scene===sc;return '<g class="map-route '+(selected===i?'picked':'')+'" data-map-route="'+i+'"><path id="path-'+i+'" class="route-line" d="'+pathD(r.points)+'" fill="none" stroke="'+colors[i]+'" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="'+p[0]+'" cy="'+p[1]+'" r="12" fill="white" stroke="'+colors[i]+'" stroke-width="3"/><text x="'+p[0]+'" y="'+(p[1]+4)+'" text-anchor="middle" font-size="11" font-weight="800" fill="'+colors[i]+'">'+(i+1)+'</text>'+(interactive?'<path class="route-hit" data-route="'+i+'" tabindex="0" role="button" aria-pressed="'+(selected===i)+'" aria-label="경로 '+(i+1)+', '+r.time+'초, 에너지 '+r.energy+'" aria-describedby="route-tip" d="'+pathD(r.points)+'" fill="none" stroke="transparent" stroke-width="26"/><circle class="route-hit" data-route="'+i+'" cx="'+p[0]+'" cy="'+p[1]+'" r="22" fill="transparent" aria-hidden="true"/>':'')+'</g>'}).join("")+
  '<g id="robot" transform="translate('+sc.start.join(" ")+')"><circle r="21" fill="#fff" opacity=".8"/><rect x="-15" y="-13" width="30" height="26" rx="8" fill="#173e48"/><circle cx="-6" cy="-3" r="3" fill="#baf4df"/><circle cx="6" cy="-3" r="3" fill="#baf4df"/><path d="M-5 6 L5 6" stroke="#baf4df" stroke-width="2"/></g></svg>';
 }
+
 function game(){
  scene=getScene();
  const m=missions[scene.mission],training=scene.training;
- header(training?"먼저 한 번 연습해 볼까요?":m.name,training?"후보를 선택하면 강조됩니다. 미리 본 뒤 ‘이 경로로 이동’을 눌러주세요.":m.brief);
- let totals=S.choices.filter(x=>!x.training&&x.round===S.round).reduce((a,x)=>({time:a.time+x.selected.time,energy:a.energy+x.selected.energy}),{time:0,energy:0});
- $("#app").innerHTML='<div class="game-layout"><section class="map-panel"><div class="map-top"><span class="badge">'+(training?"PRACTICE":scene.hidden?"목적지 비공개":"목적지 공개")+'</span><span>'+(training?"연습 1회":scene.final?"마지막 경로 선택":(S.turn+1)+" / 3 구간")+'</span></div><div id="mapbox">'+svgMap(scene)+'</div><div class="map-bottom"><span>누적 모의 이동 <b>'+totals.time.toFixed(1)+'초</b></span><span>누적 에너지 <b>'+totals.energy.toFixed(1)+'</b></span><span>애니메이션 8배속</span></div></section><aside><div class="eyebrow">CHOOSE YOUR ROUTE</div><h3>어떤 길로 갈까요?</h3><div class="route-list">'+scene.routes.map((r,i)=>'<button class="route-card" data-route="'+i+'" aria-pressed="false"><span class="route-title"><i style="background:'+colors[i]+'"></i>경로 '+(i+1)+'<span class="select-dot"></span></span><span class="metrics"><span><small>이동 시간</small><b>'+r.time+'<em>초</em></b></span><span><small>여유 거리</small><b>'+(scene.obstacles.length?r.clearance:"—")+'<em>'+(scene.obstacles.length?"지도단위":"")+'</em></b></span><span><small>모의 에너지</small><b>'+r.energy+'</b></span></span><span class="turns">방향 전환량 '+r.turn+'° · 낮을수록 적게 꺾임</span></button>').join("")+'</div><div class="route-actions">'+button("움직임 미리보기","preview","secondary") +button("이 경로로 이동 →","commit")+'</div><p id="status" class="status" role="status" aria-live="polite">'+esc(notice||"경로를 선택해 주세요. 선택 후에도 바꿀 수 있습니다.")+'</p></aside></div><div class="footnote">시간·여유 거리·에너지는 현재 짧은 구간의 값입니다. 모의 에너지는 거리·속도·방향 전환으로 계산하며 실제 배터리 단위가 아닙니다. 여유 거리는 도식화한 장애물 기준입니다.</div>';
+ header(training?"지도 위에서 길을 골라보세요.":m.name,training?"마우스를 올려 정보 확인 · 클릭으로 선택 · 이동 버튼으로 확정":m.brief);
+ const totals=S.choices.filter(x=>!x.training&&x.round===S.round).reduce((a,x)=>({time:a.time+x.selected.time,energy:a.energy+x.selected.energy}),{time:0,energy:0});
+ $("#app").innerHTML='<div class="game-layout map-first"><section class="map-panel"><div class="map-top"><span class="badge">'+(training?"연습":scene.hidden?"목적지 예상":"목적지 공개")+'</span><span>'+(training?"다른 지점으로 이어지는 세 갈래":(S.turn+1)+"번째 이동")+'</span></div><div id="mapbox">'+svgMap(scene)+'</div><div id="route-tip" role="tooltip" hidden></div><div class="map-bottom"><span>이동 <b>'+totals.time.toFixed(1)+'초</b> · 모의 에너지 <b>'+totals.energy.toFixed(1)+'</b></span><span>재생 8배속</span></div><div class="map-controls"><p id="status" role="status" aria-live="polite">'+esc(notice||(S.turn>=5&&!scene.hidden?"목적지까지 이어지는 마무리 경로입니다.":"경로에 마우스를 올리거나 터치해 보세요."))+'</p><div class="route-actions">'+button("미리보기","preview","secondary")+button("이 경로로 이동 →","commit")+'</div></div></section></div>';
  notice="";$("#app [data-action=preview]").disabled=true;$("#app [data-action=commit]").disabled=true;
  if(scene.hidden&&S.turn===2&&S.anticipated===null){
-  $("#app").insertAdjacentHTML("afterbegin",'<section class="panel guess"><b>마지막 경로를 보기 전에 떠오른 목적지는?</b><p>현재 지도는 그대로 보입니다. 가장 가능성 높은 곳을 선택해 주세요. 정답은 알려주지 않습니다.</p><div class="actions">'+["A","B","C","아직 모르겠음","답하지 않음"].map((x,i)=>'<button data-guess="'+i+'" class="secondary">'+x+'</button>').join("")+'</div></section>');
-  // Final candidate cards are withheld until the one-time guess is recorded.
-  $(".game-layout").style.display="none";
- $(".guess").insertAdjacentHTML("afterbegin",svgMap({...scene,routes:[]}));
+  $("#app").insertAdjacentHTML("afterbegin",'<section class="panel guess"><b>로봇이 어디로 가려는 것 같나요?</b><div class="actions">'+["A","B","C","아직 모르겠음","답하지 않음"].map((x,i)=>'<button data-guess="'+i+'" class="secondary">'+x+'</button>').join("")+'</div></section>');
+  $(".game-layout").style.display="none";$(".guess").insertAdjacentHTML("afterbegin",svgMap({...scene,routes:[]}));
  }
  resumeDecision();
 }
-function choose(i){if(busy)return;choice=i;event("candidate_selected",{round:S.round,turn:S.turn,candidate:scene.routes[i].id,training:scene.training});
- $("#mapbox").innerHTML=svgMap(scene,i);
- document.querySelectorAll(".route-card").forEach((b,j)=>{b.classList.toggle("selected",i===j);b.setAttribute("aria-pressed",String(i===j))});
- $("#app [data-action=preview]").disabled=false;$("#app [data-action=commit]").disabled=false;
- $("#status").textContent="경로 "+" "+(i+1)+" 선택됨 · 미리 보거나 이동을 확정하세요.";
+function highlightRoute(i){
+ document.querySelectorAll(".map-route").forEach(el=>{
+  const n=Number(el.dataset.mapRoute);el.classList.toggle("inspected",n===i);el.classList.toggle("dimmed",i!==null&&n!==i);
+ });
+}
+function inspectRoute(i,e){
+ if(busy||!scene||!scene.routes[i])return;
+ const r=scene.routes[i],tip=$("#route-tip");highlightRoute(i);
+ tip.innerHTML='<strong style="color:'+colors[i]+'">경로 '+(i+1)+'</strong><span>'+r.time+'초 · 모의 에너지 '+r.energy+'</span><span>'+(scene.obstacles.length?'여유 거리 '+r.clearance+' · ':'')+'방향 전환 '+r.turn+'°</span><small>클릭 또는 Enter로 선택</small>';
+ tip.hidden=false;
+ const box=$(".map-panel").getBoundingClientRect(),end=r.points.at(-1),map=$("#mapbox").getBoundingClientRect();
+ const x=e&&Number.isFinite(e.clientX)?e.clientX-box.left:map.left-box.left+end[0]/800*map.width;
+ const y=e&&Number.isFinite(e.clientY)?e.clientY-box.top:map.top-box.top+end[1]/440*map.height;
+ tip.style.left=Math.max(8,Math.min(x+15,box.width-240))+"px";tip.style.top=Math.max(40,Math.min(y+15,box.height-135))+"px";
+}
+function leaveRoute(){if(!scene)return;const tip=$("#route-tip");if(tip)tip.hidden=true;highlightRoute(choice)}
+function choose(i){if(busy||!scene.routes[i])return;choice=i;
+ event("candidate_selected",{round:S.round,turn:S.turn,candidate:scene.routes[i].id,training:scene.training});
+ document.querySelectorAll(".map-route").forEach(el=>el.classList.toggle("picked",Number(el.dataset.mapRoute)===i));
+ document.querySelectorAll("[data-route]").forEach(el=>el.setAttribute("aria-pressed",String(Number(el.dataset.route)===i)));
+ inspectRoute(i);$("#app [data-action=preview]").disabled=false;$("#app [data-action=commit]").disabled=false;
+ $("#status").textContent="경로 "+(i+1)+" 선택됨 · 끝의 원이 이번 이동의 도착 지점입니다.";
 }
 async function animateRoute(i){
- busy=true;let myToken=++token;
+ leaveRoute();busy=true;let myToken=++token;
  $("#app [data-action=preview]").disabled=true;$("#app [data-action=commit]").disabled=true;
  const path=$("#path-"+i),robot=$("#robot"),len=path.getTotalLength(),duration=scene.routes[i].time/8*1000,start=performance.now();
  await new Promise(resolve=>{
@@ -150,7 +167,7 @@ async function commit(){
  if(scene.hidden&&scene.final){
   if(chosen.target===S.goal){S.stage="difficulty";notice="목적지 "+labels[S.goal]+"에 도착했습니다!";render()}
   else{S.visited.push(chosen.target);notice="여기는 로봇의 실제 목적지가 아닙니다. 남은 후보에서 다시 선택해 주세요.";render()}
- }else{S.turn++;if(S.turn>=3){S.stage="difficulty";notice="배송을 완료했습니다.";render()}else render()}
+ }else{S.turn++;if(!scene.hidden&&distance(S.position,[690,220])<1){S.stage="difficulty";notice="배송을 완료했습니다.";render()}else render()}
 }
 function trainingCheck(){
  header("연습 완료","세 숫자의 의미를 확인하고 시작해요.");
@@ -190,6 +207,7 @@ function download(){
  a.href=url;a.download="route-pilot-"+S.id.slice(0,8)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 document.addEventListener("click",async e=>{
+ const routeEl=e.target.closest("[data-route]");if(routeEl&&scene&&(S.stage==="game"||S.stage==="training")){choose(+routeEl.dataset.route);return}
  const b=e.target.closest("button");if(!b)return;
  if(b.dataset.route!==undefined){choose(+b.dataset.route);return}
  if(b.dataset.guess!==undefined){S.anticipated={response:+b.dataset.guess,at:new Date().toISOString()};event("goal_guess",S.anticipated);render();return}
@@ -216,3 +234,9 @@ document.addEventListener("submit",e=>e.preventDefault());
 try{let old=JSON.parse(localStorage.getItem(KEY)||"null");if(old&&old.version===VERSION&&confirm("이 브라우저의 이전 파일럿 기록을 이어서 열까요? 취소하면 새로 시작합니다."))S=old}catch(e){}
 if(!S)S=newSession();
 render();
+
+document.addEventListener("pointerover",e=>{const el=e.target.closest("[data-route]");if(el&&scene){inspectRoute(+el.dataset.route,e);event("route_inspected",{round:S.round,turn:S.turn,candidate:scene.routes[+el.dataset.route].id,via:e.pointerType||"pointer"})}});
+document.addEventListener("pointerout",e=>{if(e.target.closest("[data-route]")&&!e.relatedTarget?.closest("[data-route]"))leaveRoute()});
+document.addEventListener("focusin",e=>{const el=e.target.closest("[data-route]");if(el&&scene)inspectRoute(+el.dataset.route)});
+document.addEventListener("focusout",e=>{if(e.target.closest("[data-route]"))leaveRoute()});
+document.addEventListener("keydown",e=>{const el=e.target.closest("[data-route]");if(el&&(e.key==="Enter"||e.key===" ")){e.preventDefault();choose(+el.dataset.route)}if(e.key==="Escape")leaveRoute()});

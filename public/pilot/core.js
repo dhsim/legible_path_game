@@ -1,5 +1,4 @@
-
-const VERSION="pilot-0.1.0";
+﻿const VERSION="pilot-0.2.0";
 const missions={
  basic:{name:"기본 배송",tag:"첫 번째 임무",icon:"01",brief:"로봇이 표시된 목적지에 도착하도록 경로를 선택해 주세요.",note:"경로마다 장단점이 있습니다. 선택에 정답은 없습니다."},
  fast:{name:"기다리는 고객",tag:"시간",icon:"02",brief:"고객이 기다리고 있습니다. 가능한 한 빨리 도착하도록 도와주세요.",note:"시간은 경로 길이와 이동 속도로 계산합니다."},
@@ -22,17 +21,27 @@ function pathStats(points,speed,obs){
  return {length:+len.toFixed(1),time:+(len/speed).toFixed(1),clearance:+Math.max(0,min).toFixed(1),turn:+(angle*180/Math.PI).toFixed(0),
  energy:+(len/40*(0.7+speed*speed/4000)+angle*0.7).toFixed(1)};
 }
-function routesFor(start,end,seed){
- const r=rng(seed),mid=[(start[0]+end[0])/2,(start[1]+end[1])/2];
- const d=Math.max(distance(start,end),1),nx=-(end[1]-start[1])/d,ny=(end[0]-start[0])/d;
- const ob={x:mid[0],y:mid[1],r:10};
- const amps=shuffled([42,65,88],r);
+
+function routesFor(start,end,seed,finish=false){
+ const r=rng(seed),d=distance(start,end);
+ const obstacles=d>110?[{x:(start[0]+end[0])/2,y:(start[1]+end[1])/2,r:10}]:[];
+ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+ const endpoints=finish?[end,[650,120],[650,320]]:[[end[0]-20,clamp(end[1]-65,55,385)],[end[0]+20,end[1]],[end[0]-5,clamp(end[1]+65,55,385)]];
  const speeds=shuffled([24,40,55],r);
- const routes=amps.map((amp,i)=>{
-  let sign=(i===1?-1:1),p=[mid[0]+nx*amp*sign,mid[1]+ny*amp*sign];
-  const points=[start,p,end];return {id:"r"+i,points,speed:speeds[i],...pathStats(points,speeds[i],[ob])};
+ const routes=endpoints.map((to,i)=>{
+  const mid=[(start[0]+to[0])/2,(start[1]+to[1])/2],len=Math.max(1,distance(start,to)),nx=-(to[1]-start[1])/len,ny=(to[0]-start[0])/len;
+  let points,stats;
+  for(const amp of [35+i*17,80,110,145]){
+   for(const sign of [i===1?-1:1,i===1?1:-1]){
+    points=[start,[clamp(mid[0]+nx*amp*sign,35,765),clamp(mid[1]+ny*amp*sign,35,405)],to];
+    stats=pathStats(points,speeds[i],obstacles);
+    if(!obstacles.length||stats.clearance>5)break;
+   }
+   if(!obstacles.length||stats.clearance>5)break;
+  }
+  return {id:"r"+i,points,speed:speeds[i],reachesGoal:finish&&i===0,...stats};
  });
- return {routes:shuffled(routes,r),obstacles:[ob]};
+ return {routes:shuffled(routes,r),obstacles};
 }
 function pathD(points){return points.map((p,i)=>(i?"L":"M")+p[0].toFixed(2)+","+p[1].toFixed(2)).join(" ")}
 
