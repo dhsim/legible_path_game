@@ -1,0 +1,44 @@
+name: Route Lab pilot
+on:
+  push:
+    branches: [feat/route-lab-pilot]
+    paths:
+      - 'public/pilot/**'
+      - 'test/pilot.test.js'
+      - 'scripts/serve-pilot.mjs'
+      - '.github/workflows/pilot-pages.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: route-lab-pilot-pages
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test test/pilot.test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: route-lab-pilot-static
+          path: public/pilot/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public/pilot/
+  deploy:
+    if: vars.PILOT_PAGES_DEPLOY == 'true'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
