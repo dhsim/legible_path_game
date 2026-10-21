@@ -1,6 +1,16 @@
 {
  "tasks": [
   {
+   "id": "C4",
+   "file": "C4.json",
+   "version": "m0609-4",
+   "hash": "4c1d166a6acd16642a299a627d76705ba23ae20ba1d33c9a8f8a30d020bb966e",
+   "name": {
+    "ko": "침대에 약 가져다주기",
+    "en": "Medicine to the bed"
+   }
+  },
+  {
    "id": "shelf",
    "file": "shelf.json",
    "version": "m0609-4",
