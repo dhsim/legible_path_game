@@ -187,7 +187,7 @@ export default {
   // 사람을 피해 떨어진 경로에서 더 안전·편안하다고 느낌: ref: Lasota & Shah 2015 (위, 'a 15.1% greater separation distance ... felt safer and more comfortable')
   // 빠른 움직임은 작업 부하·불안을 높임: ref: Koppenborg et al. 2017, HFEMSI 27(4):197-209, https://doi.org/10.1002/hfm.20703 (Crossref 초록)
   metrics: ['time_s', 'person_cm', 'approach_cms'],
-  demo: ['start', 'W1'],   // 소개 애니메이션: 작업자에 가장 가까운 이음매(가)로 가는 모습
+  demo: ['start', 'W1'],   // 소개 애니메이션: 왼쪽 지그의 작업자 쪽(+x) 끝 이음매(가)로 가는 모습. 처음 화면(뒤에서)에서 토치와 작업자가 함께 보임(스크린샷 확인)
   views: {   // 카메라: 화면 확인(휴대폰 390×844 스크린샷)으로 작업자·가림막·이음매 다섯 곳이 처음 화면에 함께 보이게
     back: { pos: [-1.15, -0.8, 1.3], target: [0.35, 0, 0.15] },
     top: { pos: [0.3, 0, 2.8], target: [0.3, 0, 0.1] },
