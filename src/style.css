@@ -14,7 +14,7 @@ h2 { font-size: 17px; margin: 4px 0 8px; }
 p, li { line-height: 1.5; }
 .muted { color: var(--muted); font-size: 14px; }
 label { display: block; margin: 12px 0 4px; font-weight: 600; }
-input[type=text], select, textarea { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+input[type=text], input[type=number], select, textarea { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 button { font-size: 16px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
 button.primary { background: var(--ink); color: #fff; border-color: var(--ink); width: 100%; margin-top: 16px; }
 button:disabled { opacity: 0.4; }
@@ -25,10 +25,19 @@ button:disabled { opacity: 0.4; }
 .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; font-size: 14px; }
 .nums b { display: block; font-size: 18px; }
 .likert { display: flex; gap: 6px; }
-.likert label { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 0; margin: 0; font-weight: 400; }
-.likert input { display: none; }
+.likert label { position: relative; flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 0; margin: 0; font-weight: 400; }
+/* 라디오는 보이지 않게만 하고 키보드로 고를 수 있게 둔다(display: none 이면 Tab 으로 갈 수 없음). 포커스는 글자에 테두리로 보인다
+   ref: WCAG 2.1 SC 2.1.1 Keyboard https://www.w3.org/WAI/WCAG21/Understanding/keyboard.html , SC 2.4.7 Focus Visible https://www.w3.org/WAI/WCAG21/Understanding/focus-visible.html */
+.likert input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.likert input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .likert input:checked + span { font-weight: 700; color: var(--accent); }
 .likert .na { flex: 2; font-size: 13px; }   /* 답하지 않음 */
+/* 게임 전 척도: 단계마다 이름을 붙인 같은 너비 칸 한 줄(--n 칸), 답하지 않음은 다음 줄. 칸보다 긴 단어는 글자 단위로라도 나눠 칸을 넘지 않게 한다 */
+.likert.labeled { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
+.likert.labeled label { font-size: 11px; line-height: 1.25; padding: 6px 1px; word-break: keep-all; overflow-wrap: anywhere; }
+.likert.labeled .na { grid-column: 1 / -1; }
+.years { display: flex; align-items: center; gap: 8px; }
+.years input { flex: 1; }
 .card.static { cursor: default; }   /* 확인 문제 화면의 카드(누를 수 없음) */
 .choice { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 6px 0; font-weight: 400; }
 .bar { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; }
