@@ -3,16 +3,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { timeProfile, poseAt } from '../lib/timing.js';
 import { VEL, ACC } from '../lib/robot.js';
+import { METRICS, shownValue } from '../lib/metrics.js';
 
 // 화면은 lib/timing.js 의 시간 배분대로 재생한다. 모든 작업 경로 데이터의 모든 후보(와 소개 경로)에서 그 재생이 관절 한계를 지키는지 본다.
 const DIR = new URL('../public/data/tasks/', import.meta.url);
 const datas = JSON.parse(readFileSync(new URL('index.json', DIR), 'utf8')).tasks.map((t) => JSON.parse(readFileSync(new URL(t.file, DIR), 'utf8')));
 const all = datas.flatMap((d) => [...Object.values(d.segments).flatMap((s) => s.cards), ...(d.practice ? d.practice.cards : []), ...(d.demo ? [{ id: `${d.id}:demo`, ...d.demo }] : [])]);
 
-test('재생 시각은 저장된 시각 t 와 같음(카드의 이동 시간과 화면 재생이 같은 계산)', () => {
+test('재생 시각은 저장된 시각 t 와 같고, 카드의 이동 시간 숫자도 지금 계산으로 같음(카드의 이동 시간과 화면 재생이 같은 계산)', () => {
   for (const c of all) {
     const { t } = timeProfile(c.q);
     assert.ok(t.every((v, i) => Math.abs(v - c.t[i]) < 0.002), c.id);
+    // 공용 lib/timing.js 가 바뀌어도(spec_hash 에 들어가지 않음) 데이터 파일의 보이는 숫자가 그대로인지
+    if ('time_s' in c) assert.equal(c.time_s, shownValue(METRICS.time_s, t[t.length - 1]), c.id);
   }
 });
 
