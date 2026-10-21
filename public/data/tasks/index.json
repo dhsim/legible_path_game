@@ -1,6 +1,16 @@
 {
  "tasks": [
   {
+   "id": "C3",
+   "file": "C3.json",
+   "version": "m0609-4",
+   "hash": "3beba26eca323744f5118856bd1a81ce3aa1c11af7731987454bcabd92170a76",
+   "name": {
+    "ko": "카페 테이블 치우기",
+    "en": "Clearing a café table"
+   }
+  },
+  {
    "id": "shelf",
    "file": "shelf.json",
    "version": "m0609-4",
