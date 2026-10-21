@@ -17,6 +17,7 @@ npm test                # 자동 검사 전체(기구학, 시간 배분, 경로 
 
 - `?dryrun=1`: 서버에 저장하지 않고 화면만 시험합니다. 보낼 내용은 브라우저 콘솔에 찍힙니다.
 - `?tasks=shelf` 또는 `?tasks=T1,T2`: 등록된 작업 중 고른 것(최대 `STUDY_TASKS` 개수)을 합니다. 시험 응답(`is_test: true`)으로 표시됩니다.
+- `?pick=1`(개발 서버 `npm run dev` 에서만): 등록된 작업을 모두 보여 주고, 고른 작업으로 `?tasks=` 주소를 엽니다. 저장 없이 해 보려면 `?pick=1&dryrun=1` 로 엽니다.
 - `?test=1`: 저장은 하되 시험 응답(`is_test: true`)으로 표시해 분석에서 뺍니다.
 - `?lang=en` 또는 `?lang=ko`: 그 언어로 시작합니다(없으면 브라우저 언어). 시작 화면에서도 바꿀 수 있고, 고른 언어는 응답에 `lang` 으로 저장됩니다.
 - `?src=class` 처럼 모집 경로를 붙이면 응답에 `src` 로 저장됩니다. 값은 `lib/config.js` 의 `SOURCES`(class, club, friend, sns, pilot)만 쓰고 나머지는 `other` 로 바뀝니다. 예비시험은 `?src=pilot` 으로 열면 `is_pilot` 표시가 붙어 본 분석에서 뺍니다.

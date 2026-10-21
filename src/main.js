@@ -37,6 +37,17 @@ function browserId() {
 // 할 작업 A, B: 주소 ?tasks=a,b(등록된 작업, 시험 응답으로 표시) > config.STUDY_TASKS(모두 등록돼 있으면) > [연습 작업](아직 작업이 없을 때, 시험 응답)
 const index = await fetch('/data/tasks/index.json').then((r) => r.json());
 const fileOf = Object.fromEntries(index.tasks.map((t) => [t.id, t.file]));
+// 개발 서버 전용 작업 고르기(?pick=1): 등록된 작업을 모두 보여 주고, 고른 작업(목록 순서가 A, B)으로 ?tasks= 주소를 연다. 다른 주소 값(dryrun, lang 등)은 그대로 둔다.
+// ref: Vite 'Env Variables and Modes' (import.meta.env.DEV 는 개발 서버에서만 참, 빌드 때 상수로 바뀌어 배포 판에서는 이 코드가 빠짐), https://vite.dev/guide/env-and-mode
+if (import.meta.env.DEV && qs.has('pick')) {
+  panel.innerHTML = `<h2>Pick tasks (dev only)</h2><p>Check 1-${MAX_TASKS} tasks. Add dryrun=1 to the address to play without saving.</p>` +
+    index.tasks.map((t) => `<label><input type="checkbox" value="${esc(t.id)}"> ${esc(t.id)} · ${esc(t.name.ko)} / ${esc(t.name.en)}</label><br>`).join('') +
+    '<button id="pickGo" disabled>Start</button>';
+  const picked = () => [...panel.querySelectorAll('input:checked')].map((c) => c.value);
+  panel.onchange = () => { const n = picked().length; $('pickGo').disabled = n < 1 || n > MAX_TASKS; };
+  $('pickGo').onclick = () => { const q = new URLSearchParams(location.search); q.delete('pick'); q.set('tasks', picked().join(',')); location.search = q.toString(); };
+  await new Promise(() => {});   // 고르는 동안 게임을 시작하지 않는다(Start 가 새 주소를 연다)
+}
 const qsTasks = qs.has('tasks') ? qs.get('tasks').split(',').filter(Boolean) : null;
 let TASK_IDS = STUDY_TASKS, forcedTest = false;
 if (qsTasks) {
