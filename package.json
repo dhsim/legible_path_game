@@ -1,0 +1,20 @@
+{
+  "name": "legible-path-game",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "paths": "node scripts/make_paths.mjs",
+    "test": "node --test",
+    "sheet:headers": "node -e \"import('./lib/validate.js').then((m) => { for (const [tab, h] of Object.entries(m.SHEET_HEADERS)) console.log(tab + '\\t' + h.join('\\t')); })\""
+  },
+  "dependencies": {
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "vite": "8.3.4"
+  }
+}

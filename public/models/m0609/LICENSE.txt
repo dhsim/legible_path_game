@@ -1,0 +1,42 @@
+Doosan M0609 robot model used in this game
+
+Source: https://github.com/DoosanRobotics/doosan-robot2
+Commit: 6c5f3ba622bfa9d6f9cffebf21fa44f57db55b48 (branch humble)
+Files: dsr_description2/meshes/m0609_white/MF0609_*.dae (visual meshes)
+       dsr_description2/xacro/macro.m0609.white.xacro (joint values copied into lib/robot.js)
+       dsr_moveit2/dsr_moveit_config_m0609/config/joint_limits.yaml (joint limits in lib/robot.js)
+Changes: meshes converted to one GLB in meters (scripts/convert_m0609_mesh.py), and lib/m0609_spheres.json
+         (collision spheres) derived from the same meshes. No geometry was edited.
+License: the repository root LICENSE is BSD-3-Clause (copied below). Note that dsr_description2/package.xml
+         declares "Apache License 2.0"; both permit redistribution with this notice kept.
+The Doosan name is used only to identify the robot model, not to imply endorsement.
+
+----------------------------------------------------------------------
+BSD 3-Clause License
+
+Copyright (c) 2024, Doosan Robotics Inc.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
