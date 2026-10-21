@@ -35,6 +35,7 @@ import { existsSync } from 'node:fs';
 
 export const TASKS = {
   shelf: () => import('./shelf/scene.mjs'),
+  T2: () => import('./T2/scene.mjs'),
 };
 
 // 작업 정의와 작업 전용 지표를 읽는다. 없는 id 면 오류

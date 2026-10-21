@@ -1,6 +1,16 @@
 {
  "tasks": [
   {
+   "id": "T2",
+   "file": "T2.json",
+   "version": "m0609-4",
+   "hash": "af745a4a9ccadb41ca23e1f8f04df5843c23f75758bc0b42bffca87406034d45",
+   "name": {
+    "ko": "용접 셀",
+    "en": "Welding cell"
+   }
+  },
+  {
    "id": "shelf",
    "file": "shelf.json",
    "version": "m0609-4",
