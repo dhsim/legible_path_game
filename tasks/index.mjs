@@ -40,6 +40,7 @@ export const TASKS = {
   C1: () => import('./C1/scene.mjs'),
   C2: () => import('./C2/scene.mjs'),
   C3: () => import('./C3/scene.mjs'),
+  C4: () => import('./C4/scene.mjs'),
 };
 
 // 작업 정의와 작업 전용 지표를 읽는다. 없는 id 면 오류
