@@ -31,7 +31,10 @@ const taskRec = (id, position, t0) => ({
 });
 // 시트 2행(첫 세션) → AB. 본 실험 응답(is_test false)
 const good = () => ({
-  submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', nickname: '로봇좋아', age_range: '19~29세', robot_exp: '조금', consent: true,
+  submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', age_range: '19~29세', major: '공학', academic_status: '석사과정', robot_exp_years: 1.5, robot_use_freq: '한 달에 여러 번', consent: true,
+  // 게임 전 척도(시작 T-10000 뒤, 연습 T-9000 전). 지시 응답 문항은 2(대체로 그렇지 않다)가 통과
+  ati: { ati_01: 5, ati_02: 4, ati_03: 2, ati_04: 6, ati_05: 3, attn_01: 2, ati_06: null, ati_07: 1, ati_08: 6, ati_09: 4, t_shown: T - 9900, t_submit: T - 9600 },
+  ptt: { ptt_01: 4, ptt_02: 3, ptt_03: null, t_shown: T - 9590, t_submit: T - 9500 },
   condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.8', is_test: false, is_pilot: false, src: 'class',
   viewport: { w: 390, h: 844, dpr: 3 },
   assignment: { source: 'server', row: 2, order: 'AB', tasks: [TA, TB] }, task_order: [TA, TB],
@@ -76,11 +79,57 @@ test('구조가 깨진 응답은 예외 없이 오류 목록을 돌려줌', () =
   assert.ok(has(q, 'shown invalid'));
 });
 
-test('닉네임 21자, 점수 범위 밖은 거부', () => {
-  const p = good(); p.nickname = 'x'.repeat(21); p.survey.clarity = 6;
-  const e = validateSubmission(p, datas);
-  assert.ok(e.some((m) => m.startsWith('nickname')));
-  assert.ok(e.some((m) => m.includes('clarity')));
+test('설문 점수 범위 밖은 거부', () => {
+  const p = good(); p.survey.clarity = 6;
+  assert.ok(validateSubmission(p, datas).some((m) => m.includes('clarity')));
+});
+
+test('참가자 정보: 정한 선택지만, 로봇 경험 기간은 0~99 의 0.5 단위 숫자나 null(답하지 않음), 닉네임은 저장하지 않음', () => {
+  for (const [k, v] of [['major', '컴퓨터공학'], ['academic_status', '학부 5학년'], ['robot_use_freq', '가끔'], ['age_range', undefined]]) {
+    assert.ok(validateSubmission({ ...good(), [k]: v }, datas).includes(`${k} invalid`), `${k}=${v}`);
+  }
+  for (const y of [-0.5, 0.3, 100, '2', NaN, Infinity, undefined]) assert.ok(validateSubmission({ ...good(), robot_exp_years: y }, datas).includes('robot_exp_years invalid'), String(y));
+  for (const y of [0, 0.5, 2, 99, null]) assert.deepEqual(validateSubmission({ ...good(), robot_exp_years: y }, datas), [], String(y));
+  const d = pickSubmission({ ...good(), nickname: '홍길동' });
+  assert.equal(d.nickname, undefined);
+  assert.deepEqual([d.major, d.academic_status, d.robot_exp_years, d.robot_use_freq], ['공학', '석사과정', 1.5, '한 달에 여러 번']);
+});
+
+test('게임 전 척도: 문항 key 는 정확히, 값은 1..점수 수나 null, 시각은 시작 → ATI → 신뢰 성향 순서', () => {
+  const bad = [
+    (p) => { p.ati.ati_04 = 7; },                 // ATI 는 6점
+    (p) => { p.ptt.ptt_02 = 6; },                 // 신뢰 성향은 5점
+    (p) => { p.ati.ati_01 = 0; },
+    (p) => { p.ati.ati_02 = 2.5; },
+    (p) => { p.ati.ati_02 = '4'; },
+    (p) => { delete p.ati.attn_01; },             // 지시 응답 문항 빠짐
+    (p) => { delete p.ati.ati_09; },
+    (p) => { p.ptt.extra = 1; },                  // 모르는 key
+    (p) => { p.ati.attn_pass = true; },           // 판정은 화면이 보내지 않음(서버가 정함)
+    (p) => { p.ati.t_submit = p.ati.t_shown - 1; },
+    (p) => { p.ati.t_shown = p.timestamps.start - 1; },   // 시작 전에 뜬 화면
+    (p) => { p.ptt.t_shown = p.ati.t_submit - 1; },       // ATI 를 내기 전에 뜬 화면
+    (p) => { p.ptt.t_submit = p.practice.t_shown + 1; },  // 연습 카드가 뜬 뒤에 낸 척도(게임 전 측정이 아님)
+    (p) => { p.ptt = null; },
+    (p) => { p.ati = [1, 2]; },
+  ];
+  bad.forEach((mut, i) => {
+    const p = good(); mut(p);
+    assert.doesNotThrow(() => validateSubmission(p, datas));
+    assert.ok(validateSubmission(p, datas).some((m) => m === 'ati invalid' || m === 'ptt invalid'), `case ${i}`);
+  });
+});
+
+test('지시 응답 문항: 2(대체로 그렇지 않다)만 통과로 저장하고, 다른 답이나 답하지 않음도 받되 불통과로 남김', () => {
+  assert.equal(pickSubmission(good()).ati.attn_pass, true);
+  for (const v of [1, 3, 6, null]) {
+    const p = good(); p.ati.attn_01 = v;
+    assert.deepEqual(validateSubmission(p, datas), [], String(v));   // 화면과 서버는 막지 않음(제외는 분석에서)
+    assert.equal(pickSubmission(p).ati.attn_pass, false, String(v));
+  }
+  const d = pickSubmission(good());
+  assert.deepEqual(d.ati, { ...good().ati, attn_pass: true });
+  assert.deepEqual(d.ptt, good().ptt);
 });
 
 test('화면 언어가 없거나 정해진 값이 아니면 거부하고, 저장 문서에 남김', () => {

@@ -4,7 +4,7 @@ import handler, { DATAS, MAX_BODY } from '../api/submit.js';
 import { setStoreForTest, signJwt, readJson } from '../api/_shared.js';
 import { generateKeyPairSync, createVerify } from 'node:crypto';
 import { SHEET_HEADERS, pickSubmission, submissionRow, validateSubmission } from '../lib/validate.js';
-import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK } from '../lib/config.js';
+import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_USE_FREQ, ATI_PAGE, PTT } from '../lib/config.js';
 import start, { appendedRow } from '../api/start.js';
 
 function call(method, body) {
@@ -15,7 +15,7 @@ function call(method, body) {
 test('GET 은 405', async () => assert.equal((await call('GET')).code, 405));
 test('깨진 JSON 은 400', async () => assert.equal((await call('POST', '{')).code, 400));
 test('형식이 틀린 응답은 저장 전에 400', async () => {
-  const r = await call('POST', { nickname: '' });
+  const r = await call('POST', { age_range: '' });
   assert.equal(r.code, 400);
   assert.ok(r.json.errors.length > 0);
 });
@@ -49,7 +49,9 @@ function taskRec(d, id, position) {
 }
 // 지금 등록된 작업은 shelf 뿐이라 화면처럼 shelf 한 작업을 시험 응답으로 한다
 function validSubmission() {
-  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '19~29세', robot_exp: '조금', consent: true, condition: 'numbers_shown', lang: 'en',
+  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', age_range: '19~29세', major: '공학', academic_status: '학부 3학년', robot_exp_years: null, robot_use_freq: '전혀 없음',
+    ati: { ati_01: 6, ati_02: 6, ati_03: 1, ati_04: 6, ati_05: 6, attn_01: 3, ati_06: 1, ati_07: 6, ati_08: 1, ati_09: 6, t_shown: T - 9900, t_submit: T - 9600 },
+    ptt: { ptt_01: 2, ptt_02: 3, ptt_03: null, t_shown: T - 9590, t_submit: T - 9500 }, consent: true, condition: 'numbers_shown', lang: 'en',
     study_version: 'test', is_test: true, is_pilot: false, src: '', viewport: { w: 390, h: 844, dpr: 3 },
     assignment: { source: 'fallback', row: null, order: 'BA', tasks: [PRACTICE_TASK] }, task_order: [PRACTICE_TASK],
     practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...choice(data.practice, T - 9000), check: practiceCheck(data) },
@@ -84,6 +86,10 @@ test('제출: submissions 탭에 한 행, 열 수는 머리글과 같고 payload
     assert.equal(row[H.indexOf('data_versions')], `${PRACTICE_TASK}:${data.version}`);
     assert.equal(row[H.indexOf('goal_order')], data.goals.map((g) => g.id).join('|'));
     assert.equal(row[H.indexOf('n_segments')], data.goals.length);
+    // 참가자 정보와 게임 전 척도는 문항마다 한 열. 답하지 않음(null)은 빈칸, 평균은 역문항을 바꾼 값이고 빈 문항이 있으면 빈칸
+    assert.deepEqual(['major', 'academic_status', 'robot_exp_years', 'robot_use_freq'].map((k) => row[H.indexOf(k)]), ['공학', '학부 3학년', '', '전혀 없음']);
+    assert.deepEqual(['ati_01', 'ati_03', 'attn_01', 'attn_pass', 'ati_mean', 'ptt_01', 'ptt_03', 'ptt_mean'].map((k) => row[H.indexOf(k)]), [6, 1, 3, false, 6, 2, '', '']);
+    assert.ok(!H.includes('nickname'));
     assert.deepEqual(JSON.parse(row[H.indexOf('payload_1')] + row[H.indexOf('payload_2')]), pickSubmission(p));
     assert.match(row[H.indexOf('payload_hash')], /^[0-9a-f]{64}$/);
   });
@@ -159,7 +165,7 @@ test('시트 행: 45,000자 경계에 이모지가 걸려도 반으로 자르지
 
 // 검사를 통과하는 가장 큰 응답: 본 실험 작업 2개(여기서는 shelf 데이터를 이름만 바꿔 씀) × 목적지 5곳, 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개,
 // 모든 id 64자, 큰 숫자, 설문 글 500자(한국어, UTF-8 3바이트). 요청 한도(MAX_BODY)와 시트 두 칸 안에 들어가야 한다
-test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', () => {
+test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', (t) => {
   const datas = { [PRACTICE_TASK]: data, ...Object.fromEntries(STUDY_TASKS.map((id) => [id, { ...data, id, hash: `h-${id}` }])) };
   const TT = 4.0e12, id64 = (c) => c.repeat(64);
   const big = (entry) => {
@@ -174,7 +180,11 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', ()
       return { index: i, from, to, t_goal_shown: TT, t_goal_commit: TT + 1, goal_view_changes: 10000, goal_hidden_ms: 123456789.123,
         goal_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : left[k % left.length], t: TT + 0.5 })), ...big(data.segments[`${from}>${to}`]) };
     }) });
-  const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), nickname: '가'.repeat(20), age_range: '50대 이상', robot_exp: '업무로 다룸', consent: true,
+  // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 숫자 글(98.5), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
+  const longest = (xs) => xs.reduce((a, b) => (Buffer.byteLength(b) > Buffer.byteLength(a) ? b : a));
+  const scale = (keys, t) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: t + 0.123, t_submit: t + 1.123 });
+  const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
+    robot_exp_years: 98.5, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
     condition: 'numbers_shown', lang: 'ko', study_version: 'x'.repeat(32), is_test: false, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },
     assignment: { source: 'server', row: 1000002, order: 'AB', tasks: [...STUDY_TASKS] }, task_order: [...STUDY_TASKS],
     practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...big(data.practice),
@@ -184,6 +194,7 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', ()
     timestamps: { start: TT - 10, survey_shown: TT, survey_submit: TT + 1 }, hidden_ms: 123456789.123, user_agent: 'u'.repeat(300) };
   assert.deepEqual(validateSubmission(p, datas), []);   // 정말 받아들여지는 응답인지(공허하게 작은 응답으로 통과하지 않게)
   const body = JSON.stringify(p), bytes = Buffer.byteLength(body, 'utf8');
+  t.diagnostic(`largest valid payload: ${bytes} bytes (limit ${MAX_BODY})`);
   assert.ok(bytes > 70_000, `${bytes} bytes: test payload is not near the maximum`);
   assert.ok(bytes <= MAX_BODY, `${bytes} bytes > ${MAX_BODY}`);
   assert.ok(!readJson({ body }, MAX_BODY).status);
