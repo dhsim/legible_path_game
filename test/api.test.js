@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../api/submit.js';
 import { readFileSync } from 'node:fs';
-import { setDbForTest } from '../api/_shared.js';
+import { setStoreForTest, signJwt } from '../api/_shared.js';
+import { generateKeyPairSync, createVerify } from 'node:crypto';
+import { SHEET_HEADERS, pickSubmission, submissionRow } from '../lib/validate.js';
 import start from '../api/start.js';
 
 function call(method, body) {
@@ -12,7 +14,7 @@ function call(method, body) {
 
 test('GET 은 405', async () => assert.equal((await call('GET')).code, 405));
 test('깨진 JSON 은 400', async () => assert.equal((await call('POST', '{')).code, 400));
-test('형식이 틀린 응답은 DB 전에 400', async () => {
+test('형식이 틀린 응답은 저장 전에 400', async () => {
   const r = await call('POST', { nickname: '' });
   assert.equal(r.code, 400);
   assert.ok(r.json.errors.length > 0);
@@ -21,20 +23,13 @@ test('50KB 를 넘는 요청은 413', async () => assert.equal((await call('POST
 test('구조가 깨진 요청도 500 이 아니라 400', async () => assert.equal((await call('POST', { segments: [null], order: ['G1'] })).code, 400));
 test('글자 수는 작아도 바이트로 50KB 를 넘으면 413', async () => assert.equal((await call('POST', { pad: '가'.repeat(20000) })).code, 413));
 
-// 가짜 DB 로 저장 분기를 시험한다(실제 MongoDB 없이)
+// 가짜 시트 저장소로 저장 분기를 시험한다(실제 Google 시트 없이)
 
 const data = JSON.parse(readFileSync(new URL('../public/data/paths.json', import.meta.url), 'utf8'));
 const T = 1.79e12;
-function fakeDb({ fail = false } = {}) {
-  const rows = new Map();
-  return { rows, collection: (name) => ({
-    insertOne: async (d) => {
-      if (fail) throw new Error('db down');
-      if (rows.has(name + d._id)) throw Object.assign(new Error('duplicate'), { code: 11000 });
-      rows.set(name + d._id, d);
-    },
-    findOne: async (q) => rows.get(name + q._id) ?? null,
-  }) };
+function fakeStore({ fail = false } = {}) {
+  const rows = [];
+  return { rows, appendRow: async (tab, row) => { if (fail) throw new Error('sheet down'); rows.push({ tab, row }); } };
 }
 function choice(entry, t) {   // 0번 카드 묶음을 위치 순서대로 보여 주고 첫 카드를 고름
   const ids = entry.sets[0], shown = ids.map((id, pos) => ({ cand_id: id, label: 'ABC'[pos], color: '#e4572e', pos }));
@@ -57,30 +52,77 @@ function validSubmission() {
     survey: { path_reason: '이동 시간', order_reason: '가까운 순서', look_at: '주로 숫자', clarity: 4, security: 5, frustration: null, free_text: '' },
     timestamps: { start: T - 10000, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 };
 }
-async function withDb(db, fn) {
-  process.env.MONGODB_URI = 'fake'; setDbForTest(db);
-  try { await fn(); } finally { delete process.env.MONGODB_URI; setDbForTest(null); }
+const SHEET_ENV = { GOOGLE_SHEET_ID: 'sheet', GOOGLE_SA_EMAIL: 'sa@example.iam.gserviceaccount.com', GOOGLE_SA_KEY: 'fake' };
+async function withStore(store, fn) {
+  Object.assign(process.env, SHEET_ENV); setStoreForTest(store);
+  try { await fn(); } finally { for (const k of Object.keys(SHEET_ENV)) delete process.env[k]; setStoreForTest(null); }
 }
 const run = (h, body) => { const res = { code: 0, status(c) { this.code = c; return this; }, json() { return this; } }; return h({ method: 'POST', body }, res).then(() => res.code); };
 
-test('제출: 저장 200, 같은 내용 재전송 200, 다른 내용 409', () => withDb(fakeDb(), async () => {
-  const p = validSubmission();
-  assert.equal(await run(handler, p), 200);
-  assert.equal(await run(handler, p), 200);
-  p.survey.clarity = 1;
-  assert.equal(await run(handler, p), 409);
-}));
-test('제출: DB 오류는 500', () => withDb(fakeDb({ fail: true }), async () => assert.equal(await run(handler, validSubmission()), 500)));
-test('시작 등록: 저장 200, 재전송 200, 형식 오류 400, DB 오류 500', async () => {
+test('제출: 시트 설정이 없으면 500', async () => assert.equal(await run(handler, validSubmission()), 500));
+test('제출: submissions 탭에 한 행, 열 수는 머리글과 같고 payload 를 이으면 저장 문서', () => {
+  const store = fakeStore();
+  return withStore(store, async () => {
+    const p = validSubmission();
+    p.survey.free_text = '=HYPERLINK("x")';   // 수식처럼 보이는 글도 글자 그대로 들어가야 함(RAW)
+    assert.equal(await run(handler, p), 200);
+    assert.equal(store.rows.length, 1);
+    const { tab, row } = store.rows[0], H = SHEET_HEADERS.submissions;
+    assert.equal(tab, 'submissions');
+    assert.equal(row.length, H.length);
+    assert.ok(row.every((v) => v !== null && v !== undefined));
+    assert.equal(row[H.indexOf('submission_id')], 'sub-db');
+    assert.equal(row[H.indexOf('free_text')], '=HYPERLINK("x")');
+    assert.deepEqual(JSON.parse(row[H.indexOf('payload_1')] + row[H.indexOf('payload_2')]), pickSubmission(p));
+    assert.match(row[H.indexOf('payload_hash')], /^[0-9a-f]{64}$/);
+  });
+});
+test('제출: 시트 오류는 500', () => withStore(fakeStore({ fail: true }), async () => assert.equal(await run(handler, validSubmission()), 500)));
+test('시작 등록: sessions 탭에 한 행, 형식 오류 400, 시트 오류 500', async () => {
   const s = { session_id: 'se', browser_id: 'br', condition: 'numbers_shown', lang: 'ko', is_pilot: true, src: 'pilot', study_version: 'test', data_version: data.version, is_test: true, t_start: T };
-  const db = fakeDb();
-  await withDb(db, async () => {
+  const store = fakeStore();
+  await withStore(store, async () => {
     assert.equal(await run(start, s), 200);
-    assert.equal(await run(start, s), 200);
-    assert.equal(db.rows.size, 1);
-    assert.equal([...db.rows.values()][0].lang, 'ko');
+    assert.equal(store.rows.length, 1);
+    const { tab, row } = store.rows[0];
+    assert.equal(tab, 'sessions');
+    assert.equal(row.length, SHEET_HEADERS.sessions.length);
+    assert.equal(row[SHEET_HEADERS.sessions.indexOf('lang')], 'ko');
     assert.equal(await run(start, { ...s, session_id: 'se2', lang: 'jp' }), 400);
     assert.equal(await run(start, { ...s, session_id: '' }), 400);
+    assert.equal(store.rows.length, 1);
   });
-  await withDb(fakeDb({ fail: true }), async () => assert.equal(await run(start, s), 500));
+  await withStore(fakeStore({ fail: true }), async () => assert.equal(await run(start, s), 500));
+});
+test('시트 API: 토큰 서명이 맞고, 행 추가는 RAW 로 보낸다', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const jwt = signJwt('sa@x', pem, 1000), [h, c, sig] = jwt.split('.');
+  assert.ok(createVerify('RSA-SHA256').update(`${h}.${c}`).verify(publicKey, sig, 'base64url'));
+  const claims = JSON.parse(Buffer.from(c, 'base64url').toString());
+  assert.deepEqual([claims.iss, claims.aud, claims.scope, claims.exp - claims.iat], ['sa@x', 'https://oauth2.googleapis.com/token', 'https://www.googleapis.com/auth/spreadsheets', 3600]);
+  // 실제 저장 경로(가짜 fetch): 토큰을 받고 append 주소에 RAW 와 탭 이름이 들어가는지
+  const calls = [], realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opt) => { calls.push({ url, opt }); return { ok: true, json: async () => ({ access_token: 'tok', expires_in: 3600 }) }; };
+  Object.assign(process.env, SHEET_ENV, { GOOGLE_SA_KEY: pem.replace(/\n/g, '\\n') }); setStoreForTest(null);
+  try {
+    assert.equal(await run(start, { session_id: 'se', browser_id: 'br', condition: 'numbers_shown', lang: 'ko', is_pilot: false, src: '', study_version: 'test', data_version: data.version, is_test: true, t_start: T }), 200);
+  } finally { globalThis.fetch = realFetch; for (const k of Object.keys(SHEET_ENV)) delete process.env[k]; setStoreForTest(null); }
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, 'https://oauth2.googleapis.com/token');
+  assert.match(calls[1].url, /\/spreadsheets\/sheet\/values\/sessions!A1:append\?valueInputOption=RAW&insertDataOption=INSERT_ROWS$/);
+  assert.equal(calls[1].opt.headers.authorization, 'Bearer tok');
+});
+test('시트 행: 45,000자 경계에 이모지가 걸려도 반으로 자르지 않고, 너무 길면 null', () => {
+  const doc = pickSubmission(validSubmission()), H = SHEET_HEADERS.submissions;
+  doc.survey.free_text = 'Z';
+  const at = JSON.stringify(doc).indexOf('"free_text":"Z') + '"free_text":"'.length;
+  doc.survey.free_text = 'x'.repeat(44_999 - at) + '😀😀';
+  const json = JSON.stringify(doc);
+  assert.ok(/[\uD800-\uDBFF]/.test(json[44_999]), 'boundary must fall inside the emoji');   // 시험이 실제로 경계를 건드리는지
+  const row = submissionRow(doc, 'h', 'now'), p1 = row[H.indexOf('payload_1')], p2 = row[H.indexOf('payload_2')];
+  assert.ok(!/[\uD800-\uDBFF]$/.test(p1));
+  assert.deepEqual(JSON.parse(p1 + p2), doc);
+  doc.survey.free_text = 'x'.repeat(95_000);
+  assert.equal(submissionRow(doc, 'h', 'now'), null);
 });

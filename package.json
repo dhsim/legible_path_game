@@ -8,10 +8,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "paths": "node scripts/make_paths.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "sheet:headers": "node -e \"import('./lib/validate.js').then((m) => { for (const [tab, h] of Object.entries(m.SHEET_HEADERS)) console.log(tab + '\\t' + h.join('\\t')); })\""
   },
   "dependencies": {
-    "mongodb": "7.7.0",
     "three": "0.186.1"
   },
   "devDependencies": {

@@ -22,13 +22,22 @@ npm test                # 자동 검사 전체(기구학, 시간 배분, 경로 
 
 ## 저장(API)까지 시험
 
-1. MongoDB Atlas 무료 클러스터를 만들고 접속 문자열을 받습니다(회사 계정은 쓰지 않습니다).
-2. `.env.example` 을 `.env` 로 복사하고 `MONGODB_URI` 를 채웁니다. `.env` 는 커밋하지 않습니다.
-3. `npx vercel dev` 로 화면과 `/api/start`, `/api/submit` 을 함께 실행합니다.
+응답은 Google 스프레드시트에 저장합니다(DB 는 쓰지 않습니다).
+
+1. 시트 주인이 스프레드시트를 만들고 탭 `sessions`, `submissions` 를 만듭니다. 각 탭 첫 행에 `npm run sheet:headers` 가 출력하는 열 이름을 붙여 넣습니다.
+2. Google Cloud 에서 서비스 계정을 만들고 Google Sheets API 를 켠 뒤 키(JSON)를 받습니다(회사 계정은 쓰지 않습니다). 스프레드시트를 서비스 계정 이메일에 편집자로 공유하고, 팀원 외에는 공유하지 않습니다.
+3. `.env.example` 을 `.env` 로 복사하고 `GOOGLE_SHEET_ID`(시트 주소의 `/d/` 와 `/edit` 사이), `GOOGLE_SA_EMAIL`, `GOOGLE_SA_KEY`(키 JSON 의 `private_key`, 줄바꿈은 `\n` 그대로)를 채웁니다. `.env` 와 키 파일은 커밋하지 않습니다.
+4. `npx vercel dev` 로 화면과 `/api/start`, `/api/submit` 을 함께 실행합니다.
+
+분석할 때:
+
+- `submissions` 는 한 판이 한 행입니다. `payload_1` 과 `payload_2` 를 이어 붙이면 저장한 응답 전체(JSON)이고, 선택별 행은 여기서 펼칩니다.
+- 시트에는 고유 키가 없어 재전송으로 같은 `submission_id`, `session_id` 행이 생길 수 있습니다. 번호마다 첫 행만 쓰고, 같은 번호인데 `payload_hash` 가 다르면 따로 확인합니다.
+- CSV 로 내보낸 파일을 Excel 로 바로 열지 않습니다. 참가자가 쓴 글이 `=` 로 시작하면 수식으로 실행될 수 있습니다(시트 안에서는 글자로 저장됩니다).
 
 ## 배포
 
-Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB_URI`, `MONGODB_DB` 를 넣습니다. 화면은 정적 파일로, `api/submit.js` 는 서버 함수로 배포됩니다.
+Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `GOOGLE_SHEET_ID`, `GOOGLE_SA_EMAIL`, `GOOGLE_SA_KEY` 를 넣습니다. 화면은 정적 파일로, `api/` 는 서버 함수로 배포됩니다.
 
 ## 로봇 모델
 
@@ -41,9 +50,9 @@ Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `MONGODB
 ## 폴더
 
 - `src/`: 화면(three.js 장면 `scene.js`, 진행 흐름 `main.js`, 화면 글 한국어·영어 `i18n.js`)
-- `api/submit.js`: 응답 검사 후 MongoDB 저장. 같은 `submission_id` 는 한 번만 저장하고 IP 는 저장하지 않습니다
-- `api/start.js`: 시작한 세션 등록(`sessions` 컬렉션). 제출(`submissions`)이 없는 세션이 중도 이탈입니다
-- `api/_shared.js`: 두 서버 함수가 함께 쓰는 DB 연결과 요청 읽기(`_` 로 시작해 주소로 열리지 않음)
+- `api/submit.js`: 응답 검사 후 Google 시트 `submissions` 탭에 한 행으로 저장. IP 는 저장하지 않습니다
+- `api/start.js`: 시작한 세션 등록(`sessions` 탭). 제출(`submissions`)이 없는 세션이 중도 이탈입니다
+- `api/_shared.js`: 두 서버 함수가 함께 쓰는 시트 기록(서비스 계정 인증)과 요청 읽기(`_` 로 시작해 주소로 열리지 않음)
 - `lib/`: 화면과 API 가 함께 쓰는 설정값(`config.js`), 성향 점수(`scoring.js`), 응답 검사(`validate.js`)
 - `scripts/make_paths.mjs`: 장면(콘셉트 선반 틀)과 두산 M0609 경로 후보 계산(충돌 검사, 시간 배분, 정보량 기준 카드 묶음 고르기)
 - `public/data/paths.json`: 경로 후보 데이터(계산 결과). 구간마다 카드 후보(`cards`)와 카드 묶음 버전(`sets`)이 있고, 화면은 버전 하나를 무작위로 보여 줍니다. `hash` 가 서버와 다르면 응답을 받지 않습니다
