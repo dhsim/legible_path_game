@@ -1,15 +1,17 @@
-// 게임 진행: 시작(동의) → 연습 1구간 → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택)을 목적지 수만큼 → 설문 → 확인 문제(숫자를 보여 준 조건만) → 제출 → 성향 결과
+// 게임 진행: 시작(동의) → 연습 1구간(모든 작업이 shelf 의 연습을 함께 씀) → 작업 순서 배정 →
+//   작업마다 [소개(장면 + 소개 애니메이션 + 글) → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택) × 목적지 5곳] →
+//   설문 → 확인 문제(숫자를 보여 준 조건만, 연습 카드) → 제출 → 성향 결과(작업들을 합쳐 지표 key 마다)
 import { createScene } from './scene.js';
-import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, METRICS, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS } from '../lib/config.js';
+import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS,
+  STUDY_TASKS, MAX_TASKS, PRACTICE_TASK, START_WAIT_MS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
 import { TYPE_TEXT } from './result_text.js';
-import { STR, GOAL_NAMES, EN_OPTIONS, EN_METRICS, EN_TYPES } from './i18n.js';
-import { validateSubmission } from '../lib/validate.js';
+import { STR, EN_OPTIONS, TYPES } from './i18n.js';
+import { validateSubmission, orderTasks } from '../lib/validate.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
 const qs = new URLSearchParams(location.search);
 const DRY_RUN = qs.has('dryrun');               // 저장하지 않고 화면만 시험
-const IS_TEST = DRY_RUN || qs.has('test');      // 분석에서 뺄 시험 응답 표시
 const SRC_RAW = (qs.get('src') || '').toLowerCase(), SRC = SRC_RAW === '' ? '' : SOURCES.includes(SRC_RAW) ? SRC_RAW : 'other';   // 모집 경로(?src=class 등, config.SOURCES 만). 예비시험은 ?src=pilot
 const COLORS = ['#e4572e', '#2a9d8f', '#3a6ea5', '#9b5de5', '#f4a261'];   // 카드는 최대 5장(config.CARDS)
 const LABELS = ['A', 'B', 'C', 'D', 'E'];
@@ -21,6 +23,7 @@ const uid = () => crypto.randomUUID();
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const shuffle = (a) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 const randomOf = (a) => a[Math.floor(Math.random() * a.length)];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (id) => document.getElementById(id);
 
 function browserId() {
@@ -31,15 +34,35 @@ function browserId() {
   } catch { return `no-storage-${uid()}`; }
 }
 
+// 할 작업 A, B: 주소 ?tasks=a,b(등록된 작업, 시험 응답으로 표시) > config.STUDY_TASKS(모두 등록돼 있으면) > [연습 작업](아직 작업이 없을 때, 시험 응답)
+const index = await fetch('/data/tasks/index.json').then((r) => r.json());
+const fileOf = Object.fromEntries(index.tasks.map((t) => [t.id, t.file]));
+const qsTasks = qs.has('tasks') ? qs.get('tasks').split(',').filter(Boolean) : null;
+let TASK_IDS = STUDY_TASKS, forcedTest = false;
+if (qsTasks) {
+  if (!qsTasks.length || qsTasks.length > MAX_TASKS || new Set(qsTasks).size !== qsTasks.length || !qsTasks.every((id) => Object.hasOwn(fileOf, id))) {
+    panel.textContent = `?tasks= must list 1-${MAX_TASKS} registered tasks: ${Object.keys(fileOf).join(', ')}`;
+    throw new Error('invalid ?tasks=');
+  }
+  TASK_IDS = qsTasks; forcedTest = true;
+} else if (!STUDY_TASKS.every((id) => Object.hasOwn(fileOf, id))) {
+  console.warn(`study tasks ${STUDY_TASKS.join(',')} are not registered yet; running '${PRACTICE_TASK}' as a test session`);
+  TASK_IDS = [PRACTICE_TASK]; forcedTest = true;
+}
+const IS_TEST = DRY_RUN || qs.has('test') || forcedTest;      // 분석에서 뺄 시험 응답 표시
+const DATA = Object.fromEntries(await Promise.all([...new Set([PRACTICE_TASK, ...TASK_IDS])].map(async (id) => [id, await fetch(`/data/tasks/${fileOf[id]}`).then((r) => r.json())])));
+const PR = DATA[PRACTICE_TASK];
+
 // 화면 언어: 주소의 ?lang=ko|en, 없으면 브라우저 언어. 시작 화면에서만 바꿀 수 있고 응답에 저장한다.
 const browserLang = (navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en';
 let lang = LANGS.includes(qs.get('lang')) ? qs.get('lang') : browserLang;
 let L = STR[lang];
 const opt = (v) => (lang === 'en' ? EN_OPTIONS[v] : v);   // 저장 값은 그대로, 보여 주는 글만 바꿈
-const metric = (m) => (lang === 'en' ? EN_METRICS[m.key] : [m.label, m.unit]);
+const label = (m) => m.label[lang], unit = (m) => m.unit[lang], txt = (m) => m.text[lang];
+const fmt = (m, v) => `${v.toFixed(m.decimals)}${unit(m)}`;   // 카드 숫자는 지표의 소수 자리 그대로(이동 시간은 늘 한 자리)
 
 // 실험 조건은 참가자마다 무작위 배정(config.CONDITIONS 가 하나면 늘 그 조건)
-const S = { submission_id: uid(), session_id: uid(), browser_id: browserId(), condition: randomOf(CONDITIONS), lang, src: SRC, is_pilot: SRC === 'pilot', order: [], segments: [], timestamps: {}, hidden_ms: 0 };
+const S = { submission_id: uid(), session_id: uid(), browser_id: browserId(), condition: randomOf(CONDITIONS), lang, src: SRC, is_pilot: SRC === 'pilot', tasks: [], timestamps: {}, hidden_ms: 0 };
 const SHOW_NUMBERS = S.condition !== 'numbers_hidden';
 let frozen = null;   // 처음 제출한 내용. 재시도 때 그대로 다시 보낸다
 let hiddenAt = null;
@@ -48,45 +71,66 @@ document.addEventListener('visibilitychange', () => {
   else if (hiddenAt) { S.hidden_ms += now() - hiddenAt; hiddenAt = null; }
 });
 
-const data = await fetch('/data/paths.json').then((r) => r.json());
-const goalName = (id) => (id === 'start' ? L.startName : data.goals.find((g) => g.id === id).name);
-const goalQ = (id) => (id === 'start' ? data.start.q : data.goals.find((g) => g.id === id).q);
+let cur = null;   // 지금 하는 작업 { data, rec(S.tasks 의 기록) }
+const goalName = (data, id) => (id === 'start' ? L.startName : data.goals.find((g) => g.id === id).label);
+const goalQ = (data, id) => (id === 'start' ? data.start.q : data.goals.find((g) => g.id === id).q);
 const cardOf = (entry, id) => entry.cards.find((c) => c.id === id);
-let goalTap = null, viewChanges = 0;   // viewChanges: 지금 카드 화면에서 시점을 바꾼 횟수(끌기, 시점 버튼)
-const view = createScene($('view'), data, { onGoalTap: () => goalTap, onViewChange: () => { viewChanges += 1; } });
-// 3D 화면 시점 버튼(틀에 가려 안 보일 때)
+
+// 3D 화면: 작업이 바뀌면 이전 장면을 정리하고 새로 만든다. 시점 버튼(틀에 가려 안 보일 때)은 화면 칸에 한 번만 붙인다
+let goalTap = null, viewChanges = 0;   // viewChanges: 지금 화면에서 시점을 바꾼 횟수(끌기, 시점 버튼)
+let view = null, viewData = null;
+function showScene(data) {
+  if (viewData !== data) {
+    view?.dispose();
+    view = createScene($('view'), data, { onGoalTap: () => goalTap, onViewChange: () => { viewChanges += 1; } });
+    viewData = data;
+  }
+  return view;
+}
 $('view').insertAdjacentHTML('beforeend', '<div class="views"><button data-v="back"></button><button data-v="top"></button><button data-v="side"></button></div>');
 $('view').querySelectorAll('.views button').forEach((b) => { b.onclick = () => { viewChanges += 1; view.setView(b.dataset.v); }; });
+showScene(PR);
 
 function setLang(l) {
   lang = l; L = STR[l]; S.lang = l;
   document.documentElement.lang = l; document.title = L.title;
-  data.goals.forEach((g, i) => { g.name = GOAL_NAMES[l][i]; });
-  view.markOrder(S.order);
+  for (const d of Object.values(DATA)) d.goals.forEach((g) => { g.label = g.name[l]; });
+  view.markOrder(cur ? cur.rec.order : []);
   $('view').querySelectorAll('.views button').forEach((b) => { b.textContent = L.views[b.dataset.v]; });
 }
 setLang(lang);
 
 const options = (list) => `<option value="">${L.pick}</option>` + list.map((x) => `<option value="${esc(x)}">${esc(opt(x))}</option>`).join('');   // 기본값이 그대로 저장되지 않게 빈 칸부터
-const radios = (name, list) => list.map((x) => `<label class="choice"><input type="radio" name="${name}" value="${esc(x)}"> ${esc(opt(x))}</label>`).join('');
+const radios = (name, list, show = opt) => list.map((x) => `<label class="choice"><input type="radio" name="${name}" value="${esc(x)}"> ${esc(show(x))}</label>`).join('');
 const likert = (name, q) => `<label>${q}</label><div class="likert">${[1, 2, 3, 4, 5].map((v) =>
   `<label><input type="radio" name="${name}" value="${v}"><span>${v}</span></label>`).join('')}<label class="na"><input type="radio" name="${name}" value="na"><span>${L.na}</span></label></div><p class="muted">${L.scale}</p>`;
 const picked = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
 const likertValue = (name) => { const v = picked(name); return v === undefined ? undefined : v === 'na' ? null : Number(v); };   // null = 답하지 않음
 
-// 시작 등록: 제출이 없는 세션을 중도 이탈로 센다. 실패하면 2초 간격으로 다시 보내고, 게임 진행은 막지 않는다.
-function registerStart(body, tries = 3) {
-  fetch(`${API}/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body })
-    .then((r) => { if (!r.ok) throw new Error(`status ${r.status}`); })
-    .catch((e) => (tries > 1 ? setTimeout(() => registerStart(body, tries - 1), 2000) : console.warn('start not recorded', e)));
+// 시작 등록: 제출이 없는 세션을 중도 이탈로 센다. 서버가 붙인 시트 행 번호와 그 번호로 정한 작업 순서({ row, order })를 돌려준다.
+// 실패하면 2초 간격으로 다시 보내고(최대 3번), 끝내 실패하면 null. 게임 진행은 막지 않는다(연습 화면 동안 진행됨).
+// ponytail: 앞 요청이 시트에 저장됐는데 응답만 끊기면 재시도가 같은 session_id 행을 하나 더 만든다. 화면은 받은 응답의 행 번호를 응답에 남기므로
+// 분석은 제출의 assignment.row 를 쓴다(api/start.js 설명). 기다리는 시간(START_WAIT_MS)이 지난 뒤 온 응답은 쓰지 않는다(그때는 assignment.source 가 fallback).
+async function registerStart(body) {
+  for (let k = 0; k < 3; k++) {
+    try {
+      const r = await fetch(`${API}/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body });
+      if (!r.ok) throw new Error(`status ${r.status}`);
+      return await r.json();
+    } catch (e) {
+      if (k < 2) await sleep(2000); else console.warn('start not recorded', e);
+    }
+  }
+  return null;
 }
+let assignP = Promise.resolve(null);
 
 function intro() {
   const keep = ['nick', 'age', 'exp'].map((id) => $(id)?.value ?? ''), agreed = $('consent')?.checked ?? false;   // 언어를 바꿔 다시 그릴 때 입력을 남긴다
   panel.innerHTML = `
     <div class="lang">${LANGS.map((l) => `<button data-l="${l}" class="${l === lang ? 'on' : ''}">${l === 'ko' ? '한국어' : 'English'}</button>`).join('')}</div>
     <h1>${L.title}</h1>
-    <p>${L.intro(data.goals.length, EST_MINUTES)}</p>
+    <p>${L.intro(TASK_IDS.length, DATA[TASK_IDS[0]].goals.length, EST_MINUTES)}</p>
     <p class="note">${L.note}${IS_TEST ? L.testMode : ''}</p>
     <label for="nick">${L.nick}</label><input id="nick" type="text" maxlength="20" autocomplete="off">
     <label for="age">${L.age}</label><select id="age">${options(AGE_RANGES)}</select>
@@ -105,17 +149,18 @@ function intro() {
     Object.assign(S, { nickname: nick, age_range: $('age').value, robot_exp: $('exp').value, consent: true,
       viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 } });
     S.timestamps.start = now();
-    if (!DRY_RUN) registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, lang: S.lang, study_version: STUDY_VERSION, data_version: data.version, is_test: IS_TEST, is_pilot: S.is_pilot, src: S.src, t_start: S.timestamps.start }));
+    if (!DRY_RUN) assignP = registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, lang: S.lang, study_version: STUDY_VERSION, data_version: PR.version, tasks: TASK_IDS, is_test: IS_TEST, is_pilot: S.is_pilot, src: S.src, t_start: S.timestamps.start }));
     practice();
   };
 }
 
-// 카드 내용(이름 + 숫자 세 개). 숫자를 숨긴 조건이면 이름만.
-const cardHtml = (s, c, extra = '') => `<div class="card${extra}" data-id="${s.cand_id}"><div class="head"><span class="swatch" style="background:${s.color}"></span>${L.route(s.label)}</div>
-  ${SHOW_NUMBERS ? `<div class="nums">${METRICS.map((m) => `<div>${metric(m)[0]}<b>${m.key === 'time_s' ? c[m.key].toFixed(1) : c[m.key]}${metric(m)[1]}</b></div>`).join('')}</div>` : ''}</div>`;
+// 카드 내용(이름 + 그 작업의 숫자 세 개). 숫자를 숨긴 조건이면 이름만.
+const cardHtml = (s, c, metrics, extra = '') => `<div class="card${extra}" data-id="${s.cand_id}"><div class="head"><span class="swatch" style="background:${s.color}"></span>${L.route(s.label)}</div>
+  ${SHOW_NUMBERS ? `<div class="nums">${metrics.map((m) => `<div>${esc(label(m))}<b>${fmt(m, c[m.key])}</b></div>`).join('')}</div>` : ''}</div>`;
+const cardNote = (data) => [...data.metrics.map((m) => txt(m).note).filter(Boolean), ...(data.common_cm === 0 ? [] : [L.commonNote(data.common_cm)])].map(esc).join(' ');
 
 // 후보 카드 화면. 구간의 카드 묶음(버전) 중 하나를 무작위로 고르고, 이름(A/B/C), 색, 위치도 참가자마다 섞는다.
-function choose({ title, sub, entry, from }, done) {
+function choose({ title, sub, data, entry, from }, done) {
   view.stop(); view.setPose(from);
   const set_index = Math.floor(Math.random() * entry.sets.length);
   const cands = entry.sets[set_index].map((id) => cardOf(entry, id));
@@ -123,8 +168,8 @@ function choose({ title, sub, entry, from }, done) {
   const shown = perm.map((ci, pos) => ({ cand_id: cands[ci].id, label: LABELS[pos], color: colors[pos], pos }));
   view.showCandidates(shown.map((s, k) => ({ id: s.cand_id, q: cands[perm[k]].q, color: s.color })));
   view.highlight(null);
-  panel.innerHTML = `<h2>${title}</h2><p class="muted">${sub}</p>` + shown.map((s, k) => cardHtml(s, cands[perm[k]])).join('') +
-    `<p class="muted" id="hint">${L.cardHint}</p>${SHOW_NUMBERS ? `<p class="note">${L.cardNote(data.common_cm)}</p>` : ''}<p id="err" class="error"></p><button class="primary" id="ok" disabled>${L.confirm}</button>`;
+  panel.innerHTML = `<h2>${title}</h2><p class="muted">${sub}</p>` + shown.map((s, k) => cardHtml(s, cands[perm[k]], data.metrics)).join('') +
+    `<p class="muted" id="hint">${L.cardHint}</p>${SHOW_NUMBERS ? `<p class="note">${cardNote(data)}</p>` : ''}<p id="err" class="error"></p><button class="primary" id="ok" disabled>${L.confirm}</button>`;
   const t_shown = now(), hidden0 = S.hidden_ms, full = {}, play_events = [];   // play_events: 카드를 눌러 재생한 순서, 시각, 끝까지 봤는지
   viewChanges = 0;
   let chosen = null;
@@ -158,20 +203,52 @@ function choose({ title, sub, entry, from }, done) {
 }
 
 function practice() {
-  const p = data.practice;
-  choose({ title: L.practiceTitle, sub: L.practiceSub, entry: p, from: p.from.q }, (r) => {
-    S.practice = { phase: 'practice', ...r };   // 연습은 결과 점수에 넣지 않지만 표시 배정과 시간은 남긴다
-    view.setPose(data.start.q); pickGoal(0);
+  showScene(PR);
+  choose({ title: L.practiceTitle, sub: L.practiceSub, data: PR, entry: PR.practice, from: PR.practice.from.q }, (r) => {
+    S.practice = { task_id: PRACTICE_TASK, data_version: PR.version, data_hash: PR.hash, phase: 'practice', ...r };   // 연습은 결과 점수에 넣지 않지만 표시 배정과 시간은 남긴다
+    assign();
   });
+}
+
+// 작업 순서: 서버가 시트 행 번호로 정한 AB/BA(4명씩 ABBA/BAAB, lib/config.js). 연습을 마친 뒤 START_WAIT_MS 까지 기다리고, 그때까지 없으면 화면이 무작위로 정한다.
+async function assign() {
+  view.stop(); view.showCandidates([]);
+  panel.innerHTML = `<p class="muted">${L.preparing}</p>`;
+  const r = await Promise.race([assignP, sleep(START_WAIT_MS).then(() => null)]);
+  const server = r && ['AB', 'BA'].includes(r.order) && Number.isInteger(r.row);
+  S.assignment = server ? { source: 'server', row: r.row, order: r.order, tasks: [...TASK_IDS] } : { source: 'fallback', row: null, order: randomOf(['AB', 'BA']), tasks: [...TASK_IDS] };
+  S.task_order = orderTasks(TASK_IDS, S.assignment.order);
+  startTask(0);
+}
+
+function startTask(i) {
+  const id = S.task_order[i], data = DATA[id];
+  cur = { data, rec: { task_id: id, position: i, data_version: data.version, data_hash: data.hash, order: [], segments: [] } };
+  S.tasks.push(cur.rec);
+  taskIntro();
+}
+
+// 작업 소개: 장면을 그 작업으로 바꾸고, 소개 구간(demo)을 반복 재생하면서 글을 함께 보여 준다. 시작 버튼은 바로 누를 수 있고
+// (카드 화면이 끝까지 보기를 강제하지 않고 played_full 만 남기는 것과 같게) 소개 경로를 한 번이라도 끝까지 봤는지 intro_played_full 로 남긴다.
+function taskIntro() {
+  const { data, rec } = cur, v = showScene(data);
+  v.stop(); v.showCandidates([]); v.markOrder([]); v.setPose(data.start.q);
+  panel.innerHTML = `<h2>${L.taskTitle(rec.position + 1, S.task_order.length, esc(data.name[lang]))}</h2><p>${esc(data.intro[lang])}</p>
+    <p class="muted">${L.introHint}</p><button class="primary" id="go">${L.introGo}</button>`;
+  rec.t_intro_shown = now(); rec.intro_played_full = false;
+  const demo = data.demo && { id: 'demo', q: data.demo.q };
+  const loop = () => { v.setPose(demo.q[0]); v.play(demo, () => { rec.intro_played_full = true; loop(); }); };
+  if (demo) loop();
+  $('go').onclick = () => { rec.t_intro_ack = now(); v.stop(); pickGoal(0); };
 }
 
 // 다음 목적지 정하기: 위 화면에서 아직 안 들른 목적지를 누르고 "이 목적지로 가기"로 확정하면 그 구간의 카드가 나온다.
 // 확정 전에는 다른 목적지로 바꿀 수 있고(순서를 고민할 수 있게), 눌러 본 목적지와 시각을 goal_events 에 남긴다.
 // 카드는 확정한 뒤에만 보이므로, 카드를 보고 목적지를 바꾸는 일(보여 줄 카드 묶음을 스스로 고르는 일)은 생기지 않는다.
 function pickGoal(i) {
-  const from = i === 0 ? 'start' : S.order[i - 1];
-  view.stop(); view.showCandidates([]); view.markOrder(S.order); view.setPose(goalQ(from));
-  const left = data.goals.filter((g) => !S.order.includes(g.id)).map((g) => g.name).join(', ');
+  const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
+  view.stop(); view.showCandidates([]); view.markOrder(rec.order); view.setPose(goalQ(data, from));
+  const left = data.goals.filter((g) => !rec.order.includes(g.id)).map((g) => esc(g.label)).join(', ');
   panel.innerHTML = `<h2>${L.goalTitle(i + 1, data.goals.length)}</h2>
     <p>${L.goalAsk(left)}</p>
     <p class="muted">${L.goalHelp}</p><p id="picked"></p><p id="err" class="error"></p>
@@ -179,13 +256,13 @@ function pickGoal(i) {
   const t_goal_shown = now(), hidden0 = S.hidden_ms, goal_events = [];
   viewChanges = 0;
   goalTap = (id) => {
-    if (S.order.includes(id)) { $('err').textContent = L.errVisited; return; }
+    if (rec.order.includes(id)) { $('err').textContent = L.errVisited; return; }
     if (goal_events.at(-1)?.to === id) return;   // 지금 고른 목적지
     if (goal_events.length >= MAX_PLAYS) { $('err').textContent = L.errSwitchLimit; return; }
     $('err').textContent = '';
     goal_events.push({ to: id, t: now() });
-    view.markOrder([...S.order, id]);
-    $('picked').innerHTML = L.goalPicked(esc(goalName(id)));
+    view.markOrder([...rec.order, id]);
+    $('picked').innerHTML = L.goalPicked(esc(goalName(data, id)));
     $('go').disabled = false;
   };
   $('go').onclick = () => {
@@ -197,24 +274,29 @@ function pickGoal(i) {
 }
 
 function segment(i, to, goalPick) {
-  const from = i === 0 ? 'start' : S.order[i - 1];
+  const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
   const entry = data.segments[`${from}>${to}`];
-  choose({ title: L.segTitle(i + 1, data.goals.length, goalName(from), goalName(to)), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, entry, from: goalQ(from) }, (r, cands) => {
-    S.order.push(to);
-    S.segments.push({ index: i, from, to, ...goalPick, ...r });
+  choose({ title: L.segTitle(i + 1, data.goals.length, esc(goalName(data, from)), esc(goalName(data, to))), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from) }, (r, cands) => {
+    rec.order.push(to);
+    rec.segments.push({ index: i, from, to, ...goalPick, ...r });
     const c = cands.find((x) => x.id === r.chosen);
     view.showCandidates([{ id: c.id, q: c.q, color: '#1f2430' }]);
     panel.innerHTML = `<p class="muted">${L.moving}</p>`;
-    view.setPose(goalQ(from));
-    view.play(c, () => (i + 1 < data.goals.length ? pickGoal(i + 1) : survey()));   // 고른 경로는 실제 속도로
+    view.setPose(goalQ(data, from));
+    // 고른 경로는 실제 속도로. 목적지를 다 들르면 다음 작업, 마지막 작업이면 설문
+    view.play(c, () => (i + 1 < data.goals.length ? pickGoal(i + 1) : rec.position + 1 < S.task_order.length ? startTask(rec.position + 1) : survey()));
   });
 }
+
+// 참가자가 본 카드 숫자(작업 순서대로, 같은 key 는 한 번)
+const seenMetrics = () => [...new Map(S.task_order.flatMap((id) => DATA[id].metrics).map((m) => [m.key, m])).values()];
 
 function survey() {
   S.timestamps.survey_shown = now();
   view.showCandidates([]);
+  const reasons = seenMetrics(), byKey = Object.fromEntries(reasons.map((m) => [m.key, m]));
   panel.innerHTML = `<h2>${L.surveyTitle}</h2>
-    <label>${L.pathReason}</label>${radios('path_reason', PATH_REASONS)}
+    <label>${L.pathReason}</label>${radios('path_reason', [...reasons.map((m) => m.key), ...PATH_REASONS], (x) => (byKey[x] ? label(byKey[x]) : opt(x)))}
     <label>${L.orderReason}</label>${radios('order_reason', ORDER_REASONS)}
     <label>${L.lookAt}</label>${radios('look_at', LOOK_AT)}
     ${likert('clarity', L.clarity)}
@@ -231,7 +313,7 @@ function survey() {
     };
     const t = now();
     // 설문 화면에서 응답 전체를 검사한다(아직 풀지 않은 확인 문제만 빼고). 확인 문제 화면으로 넘어간 뒤에는 설문으로 돌아갈 수 없기 때문
-    const errors = validateSubmission(payloadOf({ ...S, survey: sv, timestamps: { ...S.timestamps, survey_submit: t } }), data).filter((m) => m !== 'practice check invalid');
+    const errors = validateSubmission(payloadOf({ ...S, survey: sv, timestamps: { ...S.timestamps, survey_submit: t } }), DATA).filter((m) => m !== 'practice check invalid');
     if (errors.length) { $('err').textContent = L.errSurvey; console.warn('validation', errors); return; }
     S.survey = sv;
     S.timestamps.survey_submit = t;
@@ -239,37 +321,35 @@ function survey() {
   };
 }
 
-// 확인 문제(숫자를 보여 준 조건만): 본 게임과 설문을 마친 뒤에 연습 카드를 다시 보여 주고 세 숫자를 같은 방식으로 묻는다.
+// 확인 문제(숫자를 보여 준 조건만): 본 게임과 설문을 마친 뒤에 연습 카드를 다시 보여 주고 연습 카드의 숫자마다 같은 방식으로 묻는다.
 // 본 게임 앞에 두면 묻는 숫자에 주의가 쏠리고 "숫자를 읽으라"는 신호가 되어 선택에 영향을 줄 수 있어서, 선택이 다 끝난 뒤에 둔다. 정답은 알려 주지 않는다.
-const CHECK = [['fastest', 'time_s', 'asc'], ['least_motion', 'motion_cm', 'asc'], ['farthest', 'clearance_cm', 'desc']];
 function check() {
   view.showCandidates([]);
-  const pr = S.practice, ordered = [...pr.shown].sort((a, b) => a.pos - b.pos), card = (s) => cardOf(data.practice, s.cand_id);
-  const bestLabels = (key, better) => {
-    const vals = ordered.map((s) => card(s)[key]), top = better === 'asc' ? Math.min(...vals) : Math.max(...vals);
-    return ordered.filter((s) => card(s)[key] === top).map((s) => s.label);
+  const pr = S.practice, ordered = [...pr.shown].sort((a, b) => a.pos - b.pos), card = (s) => cardOf(PR.practice, s.cand_id);
+  const bestLabels = (m) => {
+    const vals = ordered.map((s) => card(s)[m.key]), top = m.better === 'asc' ? Math.min(...vals) : Math.max(...vals);
+    return ordered.filter((s) => card(s)[m.key] === top).map((s) => s.label);
   };
   const ask = (name) => ordered.map((s) => `<label class="choice"><input type="radio" name="${name}" value="${s.label}"> ${L.route(s.label)}</label>`).join('') +
     `<label class="choice"><input type="radio" name="${name}" value="unknown"> ${L.checkUnknown}</label>`;
-  const q = { fastest: L.checkFastest, least_motion: L.checkLeastMotion, farthest: L.checkFarthest };
-  panel.innerHTML = `<h2>${L.checkTitle}</h2><p class="muted">${L.checkIntro}</p>${ordered.map((s) => cardHtml(s, card(s), ' static')).join('')}
-    ${CHECK.map(([k]) => `<label>${q[k]}</label>${ask(`ck_${k}`)}`).join('')}
+  panel.innerHTML = `<h2>${L.checkTitle}</h2><p class="muted">${L.checkIntro}</p>${ordered.map((s) => cardHtml(s, card(s), PR.metrics, ' static')).join('')}
+    ${PR.metrics.map((m) => `<label>${esc(txt(m).ask)}</label>${ask(`ck_${m.key}`)}`).join('')}
     <p id="err" class="error"></p><button class="primary" id="ok">${L.submit}</button>`;
   const t_shown = now();
   $('ok').onclick = () => {
     if (frozen) return submit();
-    const ans = Object.fromEntries(CHECK.map(([k]) => [k, picked(`ck_${k}`)]));
+    const ans = Object.fromEntries(PR.metrics.map((m) => [m.key, picked(`ck_${m.key}`)]));
     if (Object.values(ans).includes(undefined)) { $('err').textContent = L.errCheck; return; }
-    S.practice.check = { ...ans, ...Object.fromEntries(CHECK.map(([k, key, better]) => [`${k}_ok`, bestLabels(key, better).includes(ans[k])])), t_shown, t_answer: now() };
+    S.practice.check = { ...ans, ...Object.fromEntries(PR.metrics.map((m) => [`${m.key}_ok`, bestLabels(m).includes(ans[m.key])])), t_shown, t_answer: now() };
     finish();
   };
 }
 
 // 응답을 묶어 검사하고 고정한 뒤 보낸다(설문 또는 확인 문제의 제출 버튼)
-const payloadOf = (s) => ({ ...s, study_version: STUDY_VERSION, data_version: data.version, data_hash: data.hash, is_test: IS_TEST, user_agent: navigator.userAgent.slice(0, 300) });
+const payloadOf = (s) => ({ ...s, study_version: STUDY_VERSION, is_test: IS_TEST, user_agent: navigator.userAgent.slice(0, 300) });
 function finish() {
   const payload = payloadOf(S);
-  const errors = validateSubmission(payload, data);
+  const errors = validateSubmission(payload, DATA);
   if (errors.length) { $('err').textContent = errors.includes('practice check invalid') ? L.errCheck : L.errSurvey; console.warn('validation', errors); return; }
   frozen = payload;
   panel.querySelectorAll('input, textarea').forEach((x) => { x.disabled = true; });
@@ -290,55 +370,66 @@ async function submit() {
   }
 }
 
-// 구간마다 실제로 보여 준 카드 묶음(위치 순서)
-const shownCards = (s) => s.shown.map((x) => cardOf(data.segments[`${s.from}>${s.to}`], x.cand_id));
+// 구간마다 실제로 보여 준 카드 묶음(위치 순서)과 고른 카드
+const shownCards = (data, s) => s.shown.map((x) => cardOf(data.segments[`${s.from}>${s.to}`], x.cand_id));
+const chosenCards = (t) => t.segments.map((s) => cardOf(DATA[t.task_id].segments[`${s.from}>${s.to}`], s.chosen));
 
-// 이번 판 기록으로 만든 개인 문단: 방문 순서, 기준별로 가장 좋은 후보를 고른 횟수, 목적지 바꾸기, 재생, 오래 고민한 구간
-function myChoices(chosen) {
-  const best = { time_s: 0, clearance_cm: 0, motion_cm: 0 };
-  S.segments.forEach((s, k) => {
-    const cands = shownCards(s);
-    for (const m of METRICS) {
-      const vals = cands.map((c) => c[m.key]), top = m.better === 'asc' ? Math.min(...vals) : Math.max(...vals);
-      if (chosen[k][m.key] === top) best[m.key] += 1;
-    }
+// 이번 판 기록으로 만든 개인 문단: 작업별 방문 순서, 지표별로 가장 좋은 후보를 고른 횟수, 목적지 바꾸기, 재생, 오래 고민한 구간
+function myChoices(metrics) {
+  const segs = S.tasks.flatMap((t) => t.segments.map((s) => ({ s, data: DATA[t.task_id] })));
+  const best = metrics.map((m) => {
+    const withM = segs.filter(({ data }) => data.metrics.some((x) => x.key === m.key));
+    const k = withM.filter(({ s, data }) => {
+      const vals = shownCards(data, s).map((c) => c[m.key]), top = m.better === 'asc' ? Math.min(...vals) : Math.max(...vals);
+      return cardOf(data.segments[`${s.from}>${s.to}`], s.chosen)[m.key] === top;
+    }).length;
+    return { best: esc(txt(m).best), k, n: withM.length };
   });
-  const n = S.segments.length;
-  const switches = S.segments.reduce((a, s) => a + s.goal_events.length - 1, 0);
-  const plays = S.segments.reduce((a, s) => a + s.play_events.length, 0);
-  const longest = S.segments.reduce((a, s) => (s.decision_ms > a.decision_ms ? s : a), S.segments[0]);
-  const route = ['start', ...S.order].map(goalName).join(' → ');
+  const switches = segs.reduce((a, { s }) => a + s.goal_events.length - 1, 0);
+  const plays = segs.reduce((a, { s }) => a + s.play_events.length, 0);
+  const longest = segs.reduce((a, x) => (x.s.decision_ms > a.s.decision_ms ? x : a), segs[0]);
   return `<ul>
-    <li>${L.myRoute(esc(route))}</li>
-    <li>${L.myBest(n, best.time_s, best.clearance_cm, best.motion_cm)}</li>
+    ${S.tasks.map((t) => { const d = DATA[t.task_id]; return `<li>${L.myRoute(esc(d.name[lang]), esc(['start', ...t.order].map((id) => goalName(d, id)).join(' → ')))}</li>`; }).join('')}
+    <li>${L.myBest(best)}</li>
     <li>${L.mySwitch(switches)}</li>
-    <li>${L.myPlays(plays, esc(goalName(longest.from)), esc(goalName(longest.to)), Math.round(longest.decision_ms / 100) / 10)}</li>
+    <li>${L.myPlays(plays, esc(goalName(longest.data, longest.s.from)), esc(goalName(longest.data, longest.s.to)), Math.round(longest.s.decision_ms / 100) / 10)}</li>
   </ul>`;
 }
 
+// 작업마다 고른 경로들을 지표의 total(sum|min|max)로 합친 값
+const AGG = { sum: (xs) => xs.reduce((a, b) => a + b, 0), min: (xs) => Math.min(...xs), max: (xs) => Math.max(...xs) };
+function finalRoute(t) {
+  const d = DATA[t.task_id], chosen = chosenCards(t);
+  return L.finalRoute(esc(d.name[lang]), d.metrics.map((m) => [esc(L.total[m.total](label(m))), fmt(m, AGG[m.total](chosen.map((c) => c[m.key])))]));
+}
+
 function result(notice) {
-  const chosen = S.segments.map((s) => cardOf(data.segments[`${s.from}>${s.to}`], s.chosen));
-  const r = tendency(S.segments.map((s) => ({ candidates: shownCards(s), chosenIdx: s.shown.findIndex((x) => x.cand_id === s.chosen) })));
-  const bars = ['time_s', 'clearance_cm', 'motion_cm'].map((k) => {
-    const v = r.scores[k];
-    return `<label>${L.bars[k]} ${v == null ? `<span class="muted">${L.noCompare}</span>` : Math.round(v)}</label><div class="bar"><i style="width:${v ?? 0}%"></i></div>`;
+  const metrics = seenMetrics();
+  const segs = S.tasks.flatMap((t) => t.segments.map((s) => ({ candidates: shownCards(DATA[t.task_id], s), chosenIdx: s.shown.findIndex((x) => x.cand_id === s.chosen) })));
+  const r = tendency(segs, metrics), top = metrics.find((m) => m.key === r.type);
+  const bars = metrics.map((m) => {
+    const v = r.scores[m.key];
+    return `<label>${esc(txt(m).bar)} ${v == null ? `<span class="muted">${L.noCompare}</span>` : Math.round(v)}</label><div class="bar"><i style="width:${v ?? 0}%"></i></div>`;
   }).join('');
-  const total = (k) => Math.round(chosen.reduce((a, c) => a + c[k], 0) * 10) / 10;
-  const text = TYPE_TEXT[lang][r.type], name = lang === 'en' ? EN_TYPES[r.type ?? 'none'] : r;   // 한국어 유형 이름은 scoring.js 가 돌려준 것
+  const name = top ? { name: txt(top).type, line: txt(top).line } : TYPES[lang][r.type ?? 'none'];
+  const text = top ? { title: txt(top).title, about: txt(top).about } : TYPE_TEXT[lang][r.type];
   panel.innerHTML = `<div class="result"><p class="muted">${L.myType}</p><h1>${esc(name.name)}${text ? `<br><small>${esc(text.title)}</small>` : ''}</h1><p>${esc(name.line)}</p>${bars}
-    <h3>${L.choicesTitle}</h3>${myChoices(chosen)}
-    <p>${L.finalRoute(total('time_s').toFixed(1), total('motion_cm'), Math.min(...chosen.map((c) => c.clearance_cm)))}</p>
-    <button id="replay">${L.replay(REPLAY_SPEED)}</button>
-    ${text ? `<h3>${L.aboutTitle}</h3>${text.about.map((t) => `<p>${esc(t)}</p>`).join('')}` : ''}
+    <h3>${L.choicesTitle}</h3>${myChoices(metrics)}
+    ${S.tasks.map((t) => `<p>${finalRoute(t)}</p>`).join('')}
+    ${S.tasks.map((t, i) => `<button class="replay" data-i="${i}">${L.replay(esc(DATA[t.task_id].name[lang]), REPLAY_SPEED)}</button>`).join(' ')}
+    ${text ? `<h3>${L.aboutTitle}</h3>${text.about.map((p) => `<p>${esc(p)}</p>`).join('')}` : ''}
     <p class="note">${L.disclaimer}</p></div>
     <p class="muted">${esc(notice || L.thanks)}</p>`;
-  const replay = () => {
-    view.showCandidates(chosen.map((c) => ({ id: c.id, q: c.q, color: '#1f2430' })));
-    const step = (k) => { if (k < chosen.length) { view.setPose(chosen[k].q[0]); view.play(chosen[k], () => step(k + 1), REPLAY_SPEED); } };
+  // 최종 경로 다시 보기: 그 작업 장면으로 바꿔 고른 경로를 이어서 재생
+  const replay = (t) => {
+    const v = showScene(DATA[t.task_id]), chosen = chosenCards(t);
+    v.stop(); v.markOrder(t.order);
+    v.showCandidates(chosen.map((c) => ({ id: c.id, q: c.q, color: '#1f2430' })));
+    const step = (k) => { if (k < chosen.length) { v.setPose(chosen[k].q[0]); v.play(chosen[k], () => step(k + 1), REPLAY_SPEED); } };
     step(0);
   };
-  $('replay').onclick = replay;
-  replay();
+  panel.querySelectorAll('button.replay').forEach((b) => { b.onclick = () => replay(S.tasks[Number(b.dataset.i)]); });
+  replay(S.tasks[S.tasks.length - 1]);
 }
 
 intro();

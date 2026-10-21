@@ -1,37 +1,40 @@
-// 두산 M0609 경로 후보를 미리 계산해 public/data/paths.json 에 저장한다(화면은 저장된 관절 경로와 시각을 그대로 재생).
+// 작업(tasks/<id>/scene.mjs)마다 두산 M0609 경로 후보를 미리 계산해 public/data/tasks/<id>.json 에 저장한다(화면은 저장된 관절 경로와 시각을 그대로 재생).
+// 작업 목록 public/data/tasks/index.json 은 그 폴더의 데이터 파일들로 다시 만든다.
 //
-// 장면(콘셉트): 로봇 앞쪽 300°를 두른 비계 틀(기둥, 가로대), 위에서 내려온 봉, 낮은 상자. 기둥 사이 칸마다 목적지 1개.
-// 구간 경로 = [출발 칸에서 툴 축을 따라 빠져나오기] + [옮기기] + [도착 칸으로 들어가기]
-//   - 빠져나오기·들어가기는 목적지마다 한 번만 계산해 모든 후보가 똑같이 쓴다(공통 구간, 경로 점 번호 common 에 표시).
-//   - 옮기기만 후보마다 다르다: 관절 보간, 툴 끝 직선, 틀 안쪽 통로를 지나는 경유점, 팔을 접는 경유점.
-// 숫자(저장된 점 사이를 직선 보간한 '화면에서 재생되는 경로'로 잼):
-//   - time_s: 관절 속도·가속도 한계 안에서 가장 빠른 시간(정지→출발, 꺾이는 곳 감속, 정지 포함). 재생 시각 t 도 같은 계산
-//   - motion_cm: 툴 끝 이동 거리
-//   - clearance_cm: 옮기는 동안(공통 구간 제외) 로봇 표면과 장애물(틀·봉·상자) 사이 최소 거리. 전체 구간 값은 clearance_all_cm
+// 구간 경로 = [출발 목적지에서 툴 축을 따라 빠져나오기] + [옮기기] + [도착 목적지로 들어가기]
+//   - 빠져나오기·들어가기(목적지 approach 길이)는 목적지마다 한 번만 계산해 모든 후보가 똑같이 쓴다(공통 구간, 경로 점 번호 common 에 표시).
+//   - 옮기기만 후보마다 다르다: 관절 보간, 툴 끝 직선, 경유점(격자), 팔을 접는 관절 경유점.
+// 숫자: 작업의 지표 3개(lib/metrics.js, tasks/<id>/metrics.mjs). 저장된 점 사이를 직선 보간한 '화면에서 재생되는 경로'로 잰다.
+//   시간은 관절 속도·가속도 한계 안에서 가장 빠른 시간(정지→출발, 꺾이는 곳 감속, 정지 포함). 재생 시각 t 도 같은 계산
+// 사람 모형(people)은 장애물처럼 피해야 하는 제약이다(MARGIN 이상).
 // 카드 묶음 고르기(아래 '카드 묶음 고르기' 참고): 구간마다 SETS 판의 묶음을 D 최적 실험 설계로 고른다.
-// usage: node scripts/make_paths.mjs   (후보 재기는 코어 수만큼 워커로 나눠 돌림, 결과는 실행마다 같음)
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+// usage: node scripts/make_paths.mjs --task <id> [--workers N]   (워커 기본값은 코어 수, 결과는 워커 수·실행과 무관하게 같음)
+//        node scripts/make_paths.mjs --index                    (데이터 파일들로 index.json 만 다시 만듦)
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
-import { Worker, isMainThread, parentPort } from 'node:worker_threads';
-import { linkFrames, apply, LIMITS, TOOL_LEN, TOOL_R } from '../lib/robot.js';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { parseArgs } from 'node:util';
+import { linkFrames, apply, LIMITS } from '../lib/robot.js';
 import { timeProfile } from '../lib/timing.js';
 import { CARDS, MIN_CARDS } from '../lib/config.js';
+import { METRICS, metricMeta, shownValue, beats as beatsBy } from '../lib/metrics.js';
+import { loadTask } from '../tasks/index.mjs';
 
-const VERSION = 'm0609-3';
+export const VERSION = 'm0609-4';   // 4: 작업마다 데이터 파일, 작업의 지표 3개, 사람 제약, shelf 목적지 5곳
 const deg = Math.PI / 180;
-const MARGIN = 0.015;        // m. 로봇 표면과 장애물 최소 여유
+// m. 로봇 표면(구 근사)과 장애물·사람 최소 여유. 사람에게도 같은 값을 쓴다: 화면에서 로봇과 사람 모형이 겹치지 않게 하는 자극 제약이지 안전 거리가 아니다
+// (거리 자체는 카드 숫자 person_cm 으로 보여 줌). 화면 메시 정점은 모두 충돌 구 안이라(test/robot.test.js, 가장 바깥 정점도 4.9mm 안쪽) 0 보다 크면 겹치지 않고,
+// 장애물과 같은 값으로 두어 최소 여유 거리와 사람과 최소 거리를 같은 기준으로 잰다. 안전 거리 근거(ISO/TS 15066 보호 거리 등)로 정한 값은 아님
+export const MARGIN = 0.015;
 const SELF_MARGIN = 0.005;   // m. 로봇 링크끼리 최소 여유
 const TABLE_MARGIN = 0.01;   // m. 작업대 위 최소 여유(받침·어깨 제외)
 const SAFE_STEP = 0.01;      // m. 충돌 검사 사이 로봇 표면이 움직일 수 있는 최대 거리(남은 여유가 더 작으면 그만큼)
-// m. 칸에서 툴 축을 따라 빠져나오는 공통 직선. 0.16 이면 윗단 G4·G8 의 직선 끝 자세가 위에서 내려온 봉과 6.5cm 라
-// 그 목적지를 지나는 구간은 모든 후보의 여유 거리가 그 값에 묶였다. 더 빼면 손목이 봉에서 멀어진다(0.25 면 11.4cm)
-const DEPART = 0.25;
 const RDP_TOL = 0.004;       // rad. 저장 점을 줄일 때 허용하는 관절 오차
 const MIN_SPATIAL = 0.06;    // m. 고른 후보끼리 툴 경로가 어딘가에서 이만큼은 벌어져야 함(화면에서 다른 길로 보이게)
 const SETS = 2;              // 구간마다 만드는 카드 묶음 판 수(참가자마다 한 판을 무작위로 보여 줌)
-const MIN_CLEAR_RANGE = 3;   // cm. 한 묶음 안 최소 여유 거리의 최대-최소(본 게임은 바라는 값, 연습은 반드시)
+const MIN_CLEAR_RANGE = METRICS.clearance_cm.preferRange;   // cm. 한 묶음 안 최소 여유 거리의 최대-최소(본 게임은 바라는 값 preferRange, 연습은 반드시)
 const PRACTICE_TIME_RANGE = 0.5;   // s. 연습 묶음 안 이동 시간의 최대-최소(반드시)
 
 // ---------- 벡터 ----------
@@ -55,44 +58,8 @@ function slerp(a, b, t) {   // 단위 벡터 구면 보간
 const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 const radial = (th, tilt) => [Math.cos(th) * Math.cos(tilt), Math.sin(th) * Math.cos(tilt), -Math.sin(tilt)];
 
-// ---------- 장면 ----------
-// 로봇 앞쪽 300°(-150°~+150°)를 두른 선반 틀: 60° 간격 기둥 6개 사이에 열 5개, 열마다 아랫단·윗단 칸(목적지 10개).
-// 뒤쪽은 받침 케이블 쪽이고, 비워 두어야 J1 이 앞쪽으로만 돈다. 열 사이에는 위에서 내려온 봉과 상자를 둬서
-// 옮기는 길에 따라 가까이 지나기도, 돌아가기도 하게 한다(목적지 자체는 기둥에서 30° 떨어져 넉넉함).
-const N_COL = 5, SPAN = 300 * deg, R_POST = 0.76, POST_H = 1.0, BEAM_Z = [0.40, 0.85];   // 가로대는 손목이 지나는 높이를 피해 칸 사이에
-const colAt = (k) => -SPAN / 2 + ((k + 0.5) * SPAN) / N_COL;   // 열 가운데 각도: -120, -60, 0, 60, 120
-const postAt = (k) => -SPAN / 2 + (k * SPAN) / N_COL;          // 기둥: -150, -90, -30, 30, 90, 150
-const rods = [], boxes = [];
-for (let k = 0; k <= N_COL; k++) {
-  const a = polar(R_POST, postAt(k), 0);
-  rods.push({ a, b: [a[0], a[1], POST_H], r: 0.025, kind: 'post' });
-  if (k === N_COL) break;
-  const b = polar(R_POST, postAt(k + 1), 0);
-  for (const z of BEAM_Z) rods.push({ a: [a[0], a[1], z], b: [b[0], b[1], z], r: 0.018, kind: 'beam' });
-}
-for (const th of [-30, 90]) rods.push({ a: polar(0.50, th * deg, 1.05), b: polar(0.50, th * deg, 0.85), r: 0.02, kind: 'hanging' });   // 위에서 내려온 봉(열 사이)
-const crate = (r, th, sx, sy, sz) => { const c = polar(r, th, 0); boxes.push({ min: [c[0] - sx / 2, c[1] - sy / 2, 0], max: [c[0] + sx / 2, c[1] + sy / 2, sz] }); };
-// 낮은 상자(열 사이). 팔뚝이 옆으로 비켜 있어(윗단은 열의 +30°, 아랫단은 -30° 쪽) 높으면 이웃 목적지 자세와 부딪힌다
-crate(0.50, -90 * deg, 0.12, 0.12, 0.06);
-crate(0.50, 30 * deg, 0.12, 0.12, 0.06);
-
-// 목적지: 열마다 아랫단(15cm)·윗단(60cm) 칸. 툴은 칸 안쪽으로 20° 숙여 들어간다.
-const TILT = 20 * deg, R_GOAL = 0.68;
-const goalSpec = Array.from({ length: 2 * N_COL }, (_, i) => {
-  const th = colAt(Math.floor(i / 2));
-  return { id: `G${i + 1}`, pos: polar(R_GOAL, th, i % 2 ? 0.60 : 0.15), dir: radial(th, TILT), inBay: true };
-});
-// 출발 자세와 연습 두 점: 틀 안쪽(칸 밖), 장애물에서 떨어진 곳
-const START = { pos: polar(0.15, -20 * deg, 0.50), dir: [0, 0, -1], inBay: false };   // 받침 앞에서 툴이 아래를 보는 대기 자세(출발 구간 10개가 모두 되도록 후보 비교로 고름)
-const PRACTICE = [{ pos: polar(0.40, -60 * deg, 0.30), dir: radial(-60 * deg, TILT), inBay: false }, { pos: polar(0.40, 60 * deg, 0.30), dir: radial(60 * deg, TILT), inBay: false }];
-
 // ---------- 충돌 모델 ----------
-const SPH = JSON.parse(readFileSync(new URL('../lib/m0609_spheres.json', import.meta.url), 'utf8')).links.map((l) => l.map((s) => [...s]));
-SPH[6].push(...[TOOL_R, 0.03, 0.05, 0.07, TOOL_LEN - TOOL_R].map((z) => [0, 0, z, TOOL_R]));   // 막대 툴(화면의 툴과 같은 굵기·길이)
-const BOUND = SPH.map((l) => {   // 링크 전체를 감싸는 구(먼 것을 먼저 거른다)
-  const c = l.reduce((a, s) => add(a, xyz(s)), [0, 0, 0]).map((v) => v / l.length);
-  return [...c, Math.max(...l.map((s) => norm(sub(xyz(s), c)) + s[3]))];
-});
+const ROBOT_SPH = JSON.parse(readFileSync(new URL('../lib/m0609_spheres.json', import.meta.url), 'utf8')).links;
 // 자기 충돌을 보는 링크 쌍: 이웃이 아닌 모든 쌍에서, 관절 덮개가 늘 맞닿는 구조적 겹침(0-2, 2-4, 4-6, 무작위 자세 98~100% 겹침)만 뺀다
 const STRUCTURAL = new Set(['0-2', '2-4', '4-6']);
 const SELF_PAIRS = [];
@@ -102,18 +69,47 @@ function segDist(p, a, b) {
   return norm(sub(p, add(a, mul(ab, t))));
 }
 const boxDist = (p, b) => norm(p.map((v, i) => Math.max(b.min[i] - v, 0, v - b.max[i])));
-const OBST = [...rods.map((o) => (p) => segDist(xyz(p), o.a, o.b) - o.r), ...boxes.map((b) => (p) => boxDist(xyz(p), b))];
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+// 캡슐 { a, b, r } 이나 구 { c, r } 겉면까지 거리(안이면 음수)
+const partDist = (o) => (o.c ? (p) => dist3(xyz(p), o.c) - o.r : (p) => segDist(xyz(p), o.a, o.b) - o.r);
+function closestOnPart(p, o) {   // 사람 모형 한 조각 겉면에서 p 와 가장 가까운 점
+  let q = o.c;
+  if (!q) { const ab = sub(o.b, o.a), t = Math.max(0, Math.min(1, dot(sub(p, o.a), ab) / dot(ab, ab))); q = add(o.a, mul(ab, t)); }
+  const d = sub(p, q), n = norm(d);
+  return n > 0 ? add(q, mul(d, o.r / n)) : q;
+}
 
-// 자세 q 검사. clear: 장애물까지 정확한 최소 거리, gap: 세 여유(장애물·자기·작업대)의 남은 값 중 최소(하한)
+// ---------- 작업 ----------
+// useTask(spec, extra) 로 지금 계산할 작업을 정한다(장면, 툴, 사람, 지표). 아래 계산 함수들은 이 값을 쓴다
+const VIA_DEFAULT = { via_r: [0.28, 0.36, 0.44, 0.52, 0.60], via_z: [0.20, 0.35, 0.50, 0.65, 0.80], via_tilt_deg: [20, 55] };   // shelf(m0609-3) 의 격자
+let TASK, TCP, SPH, BOUND, OBST, PEOPLE, PARTS, LEVER, METRIC_LIST;
+export function useTask(spec, extra = {}) {
+  for (const k of Object.keys(extra)) if (METRICS[k]) throw new Error(`task metric '${k}' duplicates a library metric`);
+  const all = { ...METRICS, ...extra };
+  METRIC_LIST = spec.metrics.map((k) => { if (!all[k]) throw new Error(`unknown metric '${k}'`); return all[k]; });
+  TASK = spec; TCP = spec.tool.tcp;
+  SPH = ROBOT_SPH.map((l) => l.map((s) => [...s]));
+  SPH[6].push(...spec.tool.spheres.map((s) => [...s]));   // 툴 충돌 구(플랜지 좌표 = link_6)
+  BOUND = SPH.map((l) => {   // 링크 전체를 감싸는 구(먼 것을 먼저 거른다)
+    const c = l.reduce((a, s) => add(a, xyz(s)), [0, 0, 0]).map((v) => v / l.length);
+    return [...c, Math.max(...l.map((s) => norm(sub(xyz(s), c)) + s[3]))];
+  });
+  OBST = [...spec.obstacles.rods.map((o) => (p) => segDist(xyz(p), o.a, o.b) - o.r), ...spec.obstacles.boxes.map((b) => (p) => boxDist(xyz(p), b))];
+  PARTS = (spec.people || []).flatMap((h) => h.parts);
+  PEOPLE = PARTS.map(partDist);
+  LEVER = lever();
+}
+
+// 자세 q 검사. clear: 장애물까지 정확한 최소 거리, person: 사람 모형까지(없으면 Infinity), gap: 네 여유(장애물·사람·자기·작업대)의 남은 값 중 최소(하한)
 function check(q) {
   const F = linkFrames(q);
   const world = SPH.map((l, k) => l.map((s) => [...apply(F[k], s), s[3]]));
   const bc = BOUND.map((b, k) => [...apply(F[k], b), b[3]]);
-  let clear = Infinity, table = Infinity, self = Infinity;
+  let clear = Infinity, person = Infinity, table = Infinity, self = Infinity;
   for (let k = 0; k < 7; k++) {
     // 받침(link0)은 움직이지 않아 모든 경로에서 같은 값이므로 거리에서 뺀다(장면과 닿지 않는지는 시작할 때 따로 확인)
     if (k >= 1) for (const d of OBST) if (d(bc[k]) - bc[k][3] < clear) for (const s of world[k]) clear = Math.min(clear, d(s) - s[3]);
+    if (k >= 1) for (const d of PEOPLE) if (d(bc[k]) - bc[k][3] < person) for (const s of world[k]) person = Math.min(person, d(s) - s[3]);
     if (k >= 2) {
       const lb = bc[k][2] - bc[k][3];
       table = Math.min(table, lb > TABLE_MARGIN ? lb : Math.min(...world[k].map((s) => s[2] - s[3])));
@@ -124,12 +120,12 @@ function check(q) {
     if (lb > SELF_MARGIN) { self = Math.min(self, lb); continue; }
     for (const s of world[a]) for (const t of world[b]) self = Math.min(self, dist3(s, t) - s[3] - t[3]);
   }
-  const gap = Math.min(clear - MARGIN, self - SELF_MARGIN, table - TABLE_MARGIN);
-  return { clear, gap, ok: gap > 0 && q.every((v, i) => Math.abs(v) <= LIMITS[i]) };
+  const gap = Math.min(clear - MARGIN, person - MARGIN, self - SELF_MARGIN, table - TABLE_MARGIN);
+  return { clear, person, gap, ok: gap > 0 && q.every((v, i) => Math.abs(v) <= LIMITS[i]) };
 }
 
 // 관절 j 가 조금 돌 때 그 뒤 링크 표면이 움직일 수 있는 최대 거리 비율(m/rad). 무작위 자세에서 재고 10% 더한다
-const LEVER = (() => {
+function lever() {
   const R = [0, 0, 0, 0, 0, 0];
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let n = 0; n < 400; n++) {
@@ -143,7 +139,7 @@ const LEVER = (() => {
     }
   }
   return R.map((r) => r * 1.1);
-})();
+}
 
 // qa→qb 관절 직선을 검사한다. 두 검사 사이 표면 이동이 min(남은 여유, SAFE_STEP)/2 를 넘지 않게 나눈다(링크 쌍은 서로 움직이므로 절반)
 function checkLine(qa, qb, onSample) {
@@ -158,7 +154,7 @@ function checkLine(qa, qb, onSample) {
 }
 
 // ---------- 역기구학(툴 끝 위치 + 툴 축 방향, 감쇠 최소제곱) ----------
-const tipAxis = (q) => { const F = linkFrames(q)[6]; return { tip: apply(F, [0, 0, TOOL_LEN]), axis: [F[2], F[6], F[10]] }; };
+const tipAxis = (q) => { const F = linkFrames(q)[6]; return { tip: apply(F, [0, 0, TCP]), axis: [F[2], F[6], F[10]] }; };
 function solve6(A, b) {
   const M = A.map((row, i) => [...row, b[i]]);
   for (let c = 0; c < 6; c++) {
@@ -239,18 +235,26 @@ const timing = (Q) => timeProfile(Q);
 
 // ---------- 후보 하나 재기 ----------
 // path: 관절 자세 목록, common: [옮기기 시작 번호, 옮기기 끝 번호]. 저장 점으로 줄인 뒤 그 경로로 잰다.
+// 돌려주는 값: values = 작업 지표마다 잰 값(카드 단위, 반올림 전), clearAll = 공통 구간까지 포함한 장애물 최소 거리(m)
 function measure(path, common) {
   const { points, keepAt } = reduce(path.map((q) => q.map((v) => round(v, 4))), common);
-  let clear = Infinity, clearAll = Infinity, ok = true;
+  const sweep = [];
+  let clearAll = Infinity, ok = true;
   for (let k = 1; k < points.length && ok; k++) {
     const moving = k > keepAt[0] && k <= keepAt[1];
-    ok = checkLine(points[k - 1], points[k], (q, c) => { clearAll = Math.min(clearAll, c.clear); if (moving) clear = Math.min(clear, c.clear); });
+    ok = checkLine(points[k - 1], points[k], (q, c) => { clearAll = Math.min(clearAll, c.clear); sweep.push({ moving, obstacle: c.clear, person: c.person }); });
   }
   if (!ok) return null;
-  const { t, dense } = timing(points);
-  let len = 0, prev = tipAxis(dense[0]).tip;
-  for (const q of dense) { const tip = tipAxis(q).tip; len += norm(sub(tip, prev)); prev = tip; }
-  return { q: points, t: t.map((x) => round(x, 3)), common: keepAt, time: t[t.length - 1], motion: len, clear, clearAll };
+  const { t, dense, denseT, at } = timing(points);
+  const ta = dense.map(tipAxis);
+  const ctx = {
+    t: denseT, q: dense, tip: ta.map((x) => x.tip), axis: ta.map((x) => x.axis), moving: [at[keepAt[0]], at[keepAt[1]]], sweep,
+    spheres: (i) => { const F = linkFrames(dense[i]); return SPH.flatMap((l, k) => l.map((s) => [...apply(F[k], s), s[3]])); },
+    personPoint: (p) => PARTS.reduce((best, o) => { const c = closestOnPart(p, o); return !best || norm(sub(c, p)) < norm(sub(best, p)) ? c : best; }, null),
+  };
+  const values = Object.fromEntries(METRIC_LIST.map((m) => [m.key, m.compute(ctx)]));
+  for (const [k, v] of Object.entries(values)) if (!Number.isFinite(v)) throw new Error(`metric ${k} is not finite (${v}); does the task need people?`);
+  return { q: points, t: t.map((x) => round(x, 3)), common: keepAt, values, clearAll };
 }
 
 // ---------- 옮기기 후보 ----------
@@ -263,7 +267,8 @@ function transfers(A, B) {
   const thA = A.outQ[0], thB = B.outQ[0], far = Math.abs(thB - thA) > 100 * deg;
   const fracs = far ? [1 / 3, 2 / 3] : [0.5];
   const VIA = [];
-  for (const r of [0.28, 0.36, 0.44, 0.52, 0.60]) for (const z of [0.20, 0.35, 0.50, 0.65, 0.80]) for (const t of [20, 55]) VIA.push({ tag: `r${r} z${z} t${t}`, r, z, tilt: t * deg });
+  const { via_r, via_z, via_tilt_deg } = { ...VIA_DEFAULT, ...TASK.plan };
+  for (const r of via_r) for (const z of via_z) for (const t of via_tilt_deg) VIA.push({ tag: `r${r} z${z} t${t}`, r, z, tilt: t * deg });
   for (const v of VIA) {
     const vias = [];
     for (const f of fracs) {
@@ -294,16 +299,17 @@ function transfers(A, B) {
 }
 
 // ---------- 카드 묶음 고르기(실험 설계) ----------
-// 카드의 표시 숫자 x = [시간 s(0.1 단위), 툴 끝 거리 cm, 최소 여유 cm] 로 조건부 로짓 모형을 추정하므로, 묶음 고르기는 진술 선택 실험 설계다.
+// 카드의 표시 숫자 x = 작업 지표 3개(보이는 자리로 반올림, 첫째는 시간 s) 로 조건부 로짓 모형을 추정하므로, 묶음 고르기는 진술 선택 실험 설계다.
 //   - 묶음 안 규칙(반드시): 표시 숫자로 한 카드가 다른 카드를 지배하거나 세 숫자가 모두 같은 쌍이 없고, 툴 경로가 MIN_SPATIAL 이상 다름.
 //     CARDS 장 묶음이 하나라도 있으면 그 장수만 쓴다. 전체 후보 중 다른 후보에 지배되는 카드도 쓸 수 있다(참가자는 보여 준 묶음 안에서만
 //     비교하고, 전체에서 지배되지 않는 카드만 쓰면 '빠른 길 = 가까운 길' 묶음만 남는다).
-//   - 바라는 것(구간마다 그런 묶음이 SETS 개 이상 있으면 그것만 씀, 앞의 것이 먼저): 여유 거리 범위 MIN_CLEAR_RANGE 이상, 세 숫자 모두 동점 없음.
+//   - 바라는 것(구간마다 그런 묶음이 SETS 개 이상 있으면 그것만 씀, 앞의 것이 먼저): preferRange 가 있는 지표(최소 여유 거리 MIN_CLEAR_RANGE)의 범위가 그 이상, 세 숫자 모두 동점 없음.
 //   - 그 안에서 모든 구간의 SETS 판 묶음을 함께 골라, 효용 0 사전값에서의 정보 행렬 M = Σ_묶음 (1/J) Σ_j (x_j − x̄)(x_j − x̄)ᵀ 의 det 를
 //     최대화한다(D 최적, 단위를 바꿔도 같은 답). 나머지 판을 고정하고 한 판씩 가장 좋은 묶음으로 바꾸기를 더 나아지지 않을 때까지 반복.
 //     같은 구간의 판끼리는 카드가 겹쳐도 되지만 같은 묶음은 안 된다. 참가자마다 구간별로 한 판을 무작위로 보여 준다(화면 쪽).
-const shown = (c) => [round(c.time, 1), Math.round(c.motion * 100), Math.round(c.clear * 100)];
-const beats = (a, b) => a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && (a[0] < b[0] || a[1] < b[1] || a[2] > b[2]);   // [시간, 길이, 여유]
+const shown = (c) => METRIC_LIST.map((m) => shownValue(m, c.values[m.key]));
+const byKey = (x) => Object.fromEntries(METRIC_LIST.map((m, i) => [m.key, x[i]]));
+const beats = (a, b) => beatsBy(METRIC_LIST, byKey(a), byKey(b));   // 보이는 숫자로 a 가 b 를 지배
 const span = (xs, m) => Math.max(...xs.map((x) => x[m])) - Math.min(...xs.map((x) => x[m]));
 const hasTie = (xs) => [0, 1, 2].some((m) => new Set(xs.map((x) => x[m])).size < xs.length);
 function tipCurve(c) {   // 툴 경로를 같은 간격 20점으로
@@ -371,18 +377,20 @@ function summary(sets) {
   const sum = (Ms) => Ms.reduce((acc, m) => acc.map((v, k) => v + m[k]), [0, 0, 0, 0, 0, 0]);
   const M = sum(sets.map(info)), S = sum(sets.map((xs) => info(xs).map((v) => v * xs.length)));   // S: 묶음 안 편차 곱을 카드마다 더한 것(상관용)
   const three = sets.filter((xs) => xs.length === 3), ranges = [0, 1, 2].map((m) => sets.map((xs) => span(xs, m)));
-  const fastLow = three.filter((xs) => xs.reduce((a, x) => (x[0] < a[0] ? x : a))[2] === Math.min(...xs.map((x) => x[2]))).length;
+  // 3장 묶음에서 가장 빠른 카드가 다른 지표에서 꼴찌(동점 포함)인 묶음 수
+  const worst = (xs, m) => (METRIC_LIST[m].better === 'asc' ? Math.max : Math.min)(...xs.map((x) => x[m]));
+  const fastWorst = [1, 2].map((m) => three.filter((xs) => xs.reduce((a, x) => (x[0] < a[0] ? x : a))[m] === worst(xs, m)).length);
+  const names = METRIC_LIST.map((m) => m.key), pair = (a, b) => `${names[a]}~${names[b]}`;
   const logdet = Math.log(det(M, [0, 0, 0, 0, 0, 0]));
   return {
     n_sets: sets.length, three_card_sets: three.length, two_card_sets: sets.length - three.length,
     logdet: round(logdet, 3), logdet_per_set: round(logdet - 3 * Math.log(sets.length), 3),   // det(M / 묶음 수): 묶음 수가 다른 설계끼리 비교용
-    range: Object.fromEntries(['time_s', 'motion_cm', 'clearance_cm'].map((n, m) => [n, { min: q(ranges[m], 0), median: q(ranges[m], 0.5), p75: q(ranges[m], 0.75) }])),
-    clearance_range_lt2: ranges[2].filter((r) => r < 2).length,
-    clearance_range_lt3: ranges[2].filter((r) => r < 3).length,
-    clearance_tie: sets.filter((xs) => new Set(xs.map((x) => x[2])).size < xs.length).length,
+    range: Object.fromEntries(names.map((n, m) => [n, { min: q(ranges[m], 0), median: q(ranges[m], 0.5), p75: q(ranges[m], 0.75) }])),
+    ...Object.fromEntries(METRIC_LIST.flatMap((mt, m) => (mt.preferRange ? [[`${mt.key}_range_lt_prefer`, ranges[m].filter((r) => r < mt.preferRange).length]] : []))),
+    tie: Object.fromEntries(names.map((n, m) => [n, sets.filter((xs) => new Set(xs.map((x) => x[m])).size < xs.length).length])),
     any_tie: sets.filter(hasTie).length,
-    dev_corr: { time_motion: round(S[1] / Math.sqrt(S[0] * S[3]), 2), time_clearance: round(S[2] / Math.sqrt(S[0] * S[5]), 2), motion_clearance: round(S[4] / Math.sqrt(S[3] * S[5]), 2) },
-    fastest_has_lowest_clearance: `${fastLow}/${three.length}`,   // 3장 묶음에서 가장 빠른 카드의 여유 거리가 묶음 최소(동점 포함)
+    dev_corr: { [pair(0, 1)]: round(S[1] / Math.sqrt(S[0] * S[3]), 2), [pair(0, 2)]: round(S[2] / Math.sqrt(S[0] * S[5]), 2), [pair(1, 2)]: round(S[4] / Math.sqrt(S[3] * S[5]), 2) },
+    fastest_is_worst: { [names[1]]: `${fastWorst[0]}/${three.length}`, [names[2]]: `${fastWorst[1]}/${three.length}` },
   };
 }
 
@@ -391,16 +399,17 @@ function endpoint(spec, id) {
   const q = poseFor(spec);
   if (!q) throw new Error(`no collision-free pose for ${id}`);
   const e = { id, ...spec, q, depart: [q], outQ: q, outPos: spec.pos };
-  if (spec.inBay) {   // 칸에서 툴 축을 따라 DEPART 만큼 빠져나오는 공통 경로(들어갈 때는 거꾸로)
-    const outPos = sub(spec.pos, mul(spec.dir, DEPART)), line = toolLine(q, spec.pos, spec.dir, outPos, spec.dir);
+  if (spec.approach > 0) {   // 목적지에서 툴 축을 따라 approach 만큼 빠져나오는 공통 경로(들어갈 때는 거꾸로)
+    const outPos = sub(spec.pos, mul(spec.dir, spec.approach)), line = toolLine(q, spec.pos, spec.dir, outPos, spec.dir);
     if (!line) throw new Error(`no departure path for ${id}`);
     Object.assign(e, { depart: [q, ...line], outQ: line[line.length - 1], outPos });
   }
   return e;
 }
-function endpoints() {   // 끝점 이름 → 끝점(main 과 워커가 같은 계산으로 따로 만든다)
-  const e = { start: endpoint(START, 'start'), 'practice-from': endpoint(PRACTICE[0], 'practice-from'), 'practice-to': endpoint(PRACTICE[1], 'practice-to') };
-  for (const g of goalSpec) e[g.id] = endpoint(g, g.id);
+function endpoints() {   // 끝점 이름 → 끝점(main 과 워커가 같은 계산으로 따로 만든다). 연습 두 점은 연습을 가진 작업(shelf)만
+  const e = { start: endpoint(TASK.start, 'start') };
+  if (typeof TASK.practice === 'object') Object.assign(e, { 'practice-from': endpoint(TASK.practice.from, 'practice-from'), 'practice-to': endpoint(TASK.practice.to, 'practice-to') });
+  for (const g of TASK.goals) e[g.id] = endpoint(g, g.id);
   return e;
 }
 // A→B 옮기기 후보 중 충돌 없이 되는 것을 모두 잰다
@@ -416,51 +425,71 @@ function segment(A, B) {
 }
 
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
-export { timing, reduce, check, ik, endpoint, segment, goalSpec, START, R_POST, tipCurve, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE };
+export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE };
 
-// 구간마다 후보 재기는 서로 무관해 워커(코어 수만큼)에 하나씩 나눠 준다. 결과는 구간 이름으로 모으므로 끝나는 순서와 무관하게 같다
-function measureAll(jobs) {
+// 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
+export async function specHash(id) {
+  const { spec } = await loadTask(id), url = new URL(`../tasks/${id}/metrics.mjs`, import.meta.url);
+  let src = '';
+  try { src = readFileSync(url, 'utf8'); } catch { /* 작업 지표 파일 없음 */ }
+  return createHash('sha256').update(JSON.stringify(spec) + src).digest('hex');
+}
+const DATA_DIR = new URL('../public/data/tasks/', import.meta.url);
+// 작업 목록: 데이터 파일들에서 다시 만든다(브랜치마다 작업을 더해도 이 명령 하나로 맞출 수 있게)
+export function writeIndex() {
+  const tasks = readdirSync(DATA_DIR).filter((f) => f.endsWith('.json') && f !== 'index.json').sort().map((file) => {
+    const d = JSON.parse(readFileSync(new URL(file, DATA_DIR), 'utf8'));
+    return { id: d.id, file, version: d.version, hash: d.hash, name: d.name };
+  });
+  writeFileSync(new URL('index.json', DATA_DIR), JSON.stringify({ tasks }, null, 1) + '\n');
+  return tasks;
+}
+
+// 구간마다 후보 재기는 서로 무관해 워커(기본 코어 수)에 하나씩 나눠 준다. 결과는 구간 이름으로 모으므로 끝나는 순서와 무관하게 같다
+function measureAll(task, jobs, workers) {
   const res = {};
   let next = 0;
   const run = () => new Promise((resolve, reject) => {
-    const w = new Worker(new URL(import.meta.url));
+    const w = new Worker(new URL(import.meta.url), { workerData: { task } });
     const feed = () => (next < jobs.length ? w.postMessage(jobs[next++]) : w.terminate().then(resolve));
     w.on('message', ([key, r]) => { res[key] = r; feed(); });
     w.on('error', reject);
     feed();
   });
-  return Promise.all(Array.from({ length: Math.min(availableParallelism(), jobs.length) }, run)).then(() => res);
+  return Promise.all(Array.from({ length: Math.min(workers, jobs.length) }, run)).then(() => res);
 }
 if (!isMainThread) {
+  const { spec, metrics } = await loadTask(workerData.task);
+  useTask(spec, metrics);
   const ends = endpoints();
   parentPort.on('message', ([key, a, b]) => { const cands = segment(ends[a], ends[b]); parentPort.postMessage([key, { cands, sets: validSets(cands) }]); });
 }
 
-// m0609-2(DEPART 0.16, 전체에서 지배되지 않는 후보 중 숫자 차이 최대 묶음, 구간마다 1판)의 같은 지표. 비교용으로 design 에 함께 저장
-const BASELINE = {
-  common_cm: 16, n_sets: 100, three_card_sets: 90, two_card_sets: 10, logdet: 18.929, logdet_per_set: 5.114,
-  range: { time_s: { min: 0.4, median: 0.9, p75: 1.8 }, motion_cm: { min: 1, median: 16, p75: 22 }, clearance_cm: { min: 0, median: 2, p75: 6 } },
-  clearance_range_lt2: 38, clearance_range_lt3: 54, clearance_tie: 55, any_tie: 65,
-  dev_corr: { time_motion: -0.46, time_clearance: 0.5, motion_clearance: -0.22 }, fastest_has_lowest_clearance: '86/90',
-  practice: [[4, 105, 12], [4.1, 104, 12], [5.3, 91, 12]],
-};
-
 async function main() {
+  const { values: arg } = parseArgs({ options: { task: { type: 'string' }, workers: { type: 'string' }, index: { type: 'boolean' } } });
+  if (arg.index) { console.log(`wrote index.json: ${writeIndex().map((t) => t.id).join(', ')}`); return; }
+  if (!arg.task) throw new Error('usage: node scripts/make_paths.mjs --task <id> [--workers N] | --index');
+  const workers = arg.workers ? Number(arg.workers) : availableParallelism();
+  if (!(Number.isInteger(workers) && workers >= 1)) throw new Error('--workers must be a positive integer');
+  const { spec, metrics } = await loadTask(arg.task);
+  useTask(spec, metrics);
   const t0 = Date.now();
-  { // 받침과 장면 사이 여유(받침은 관절과 무관)
-    const base = Math.min(...SPH[0].map((s) => Math.min(...OBST.map((d) => d(s) - s[3]))));
-    if (base < MARGIN) throw new Error(`robot base is ${(base * 100).toFixed(1)}cm from an obstacle`);
+  { // 받침과 장면·사람 사이 여유(받침은 관절과 무관)
+    const base = Math.min(...SPH[0].map((s) => Math.min(...[...OBST, ...PEOPLE].map((d) => d(s) - s[3]))));
+    if (base < MARGIN) throw new Error(`robot base is ${(base * 100).toFixed(1)}cm from an obstacle or person`);
   }
-  const ends = endpoints(), start = ends.start, goals = goalSpec.map((g) => ends[g.id]), p0 = ends['practice-from'], p1 = ends['practice-to'];
+  const ends = endpoints(), start = ends.start, goals = spec.goals.map((g) => ends[g.id]), hasPractice = typeof spec.practice === 'object';
   const jobs = [];
   for (const A of [start, ...goals]) for (const B of goals) if (A.id !== B.id) jobs.push([`${A.id}>${B.id}`, A.id, B.id]);
-  const res = await measureAll([...jobs, ['practice', 'practice-from', 'practice-to']]);
+  const demoKey = spec.demo.join('>');
+  if (!jobs.some(([k]) => k === demoKey)) throw new Error(`demo ${demoKey} is not a segment`);
+  const res = await measureAll(spec.id, hasPractice ? [...jobs, ['practice', 'practice-from', 'practice-to']] : jobs, workers);
   const t1 = Date.now(), failed = [], pools = [];
   for (const [key] of jobs) {
     const { cands, sets } = res[key], x = cands.map(shown);
     if (!sets.length) { failed.push(`${key}: no valid set among ${cands.length} feasible candidates`); continue; }
-    // 바라는 것을 벌점으로(여유 범위 2, 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다
-    const pen = sets.map((s) => { const xs = s.map((i) => x[i]); return 2 * (span(xs, 2) < MIN_CLEAR_RANGE) + hasTie(xs); });
+    // 바라는 것을 벌점으로(preferRange 범위 2, 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다
+    const pen = sets.map((s) => { const xs = s.map((i) => x[i]); return 2 * METRIC_LIST.some((mt, m) => mt.preferRange && span(xs, m) < mt.preferRange) + hasTie(xs); });
     const cut = [...pen].sort((a, b) => a - b)[Math.min(SETS, sets.length) - 1];
     pools.push({ key, cands, x, sets: sets.filter((_, i) => pen[i] <= cut) });
   }
@@ -468,54 +497,64 @@ async function main() {
   const sd = [0, 1, 2].map((m) => { const mu = all.reduce((s, x) => s + x[m], 0) / all.length; return Math.sqrt(all.reduce((s, x) => s + (x[m] - mu) ** 2, 0) / all.length); });
   const { pick, passes } = design(pools, sd);
 
-  const card = (c, id) => {
-    const [time_s, motion_cm, clearance_cm] = shown(c);
-    return { id, how: c.how, q: c.q, t: c.t, common: c.common, time_s, motion_cm, clearance_cm, clearance_all_cm: Math.round(c.clearAll * 100) };
-  };
+  const card = (c, id) => ({ id, how: c.how, q: c.q, t: c.t, common: c.common, ...byKey(shown(c)), clearance_all_cm: Math.round(c.clearAll * 100) });
   const segments = {}, shownSets = [];
   pools.forEach((p, i) => {
     const used = [...new Set(pick[i].flatMap((s) => p.sets[s]))].sort((a, b) => a - b), id = (j) => `${p.key}:${used.indexOf(j)}`;
     segments[p.key] = { cards: used.map((j) => card(p.cands[j], id(j))), sets: pick[i].map((s) => p.sets[s].map(id)) };
     pick[i].forEach((s) => shownSets.push(p.sets[s].map((j) => p.x[j])));
   });
-  // 연습: 여유 거리와 시간이 눈에 띄게 다른 CARDS 장 묶음 하나(이해도 확인에서 가장 빠른 카드, 가장 먼 카드를 묻는다).
-  // 동점 없는 묶음이 있으면 그것만, 그 안에서 세 숫자 범위의 곱(단위와 무관)이 가장 큰 것
-  const pc = res.practice, px = (s) => s.map((i) => shown(pc.cands[i]));
-  const prOk = pc.sets.filter((s) => s.length === CARDS && span(px(s), 2) >= MIN_CLEAR_RANGE && span(px(s), 0) >= PRACTICE_TIME_RANGE - 1e-9);
-  const prPool = prOk.some((s) => !hasTie(px(s))) ? prOk.filter((s) => !hasTie(px(s))) : prOk, vol = (s) => [0, 1, 2].reduce((v, m) => v * span(px(s), m), 1);
-  const prSet = prPool.reduce((a, s) => (!a || vol(s) > vol(a) ? s : a), null) || [];
-  if (!prSet.length) failed.push(`practice: no ${CARDS}-card set with clearance range >= ${MIN_CLEAR_RANGE} cm and time range >= ${PRACTICE_TIME_RANGE} s`);
-  const pid = (j) => `practice:${prSet.indexOf(j)}`;
+  const r3 = (v) => v.map((x) => round(x, 3)), r4 = (v) => v.map((x) => round(x, 4)), pose = (e) => ({ pos: r3(e.pos), dir: r3(e.dir), q: r4(e.q) });
+  let practice;
+  if (hasPractice) {
+    // 연습(모든 작업이 함께 씀): 여유 거리와 시간이 눈에 띄게 다른 CARDS 장 묶음 하나(확인 문제가 이 카드의 세 숫자를 묻는다).
+    // 동점 없는 묶음이 있으면 그것만, 그 안에서 세 숫자 범위의 곱(단위와 무관)이 가장 큰 것
+    const ti = METRIC_LIST.findIndex((m) => m.key === 'time_s'), ci = METRIC_LIST.findIndex((m) => m.key === 'clearance_cm');
+    if (ti < 0 || ci < 0) throw new Error('the practice task needs time_s and clearance_cm');
+    const pc = res.practice, px = (s) => s.map((i) => shown(pc.cands[i]));
+    const prOk = pc.sets.filter((s) => s.length === CARDS && span(px(s), ci) >= MIN_CLEAR_RANGE && span(px(s), ti) >= PRACTICE_TIME_RANGE - 1e-9);
+    const prPool = prOk.some((s) => !hasTie(px(s))) ? prOk.filter((s) => !hasTie(px(s))) : prOk, vol = (s) => [0, 1, 2].reduce((v, m) => v * span(px(s), m), 1);
+    const prSet = prPool.reduce((a, s) => (!a || vol(s) > vol(a) ? s : a), null) || [];
+    if (!prSet.length) failed.push(`practice: no ${CARDS}-card set with clearance range >= ${MIN_CLEAR_RANGE} cm and time range >= ${PRACTICE_TIME_RANGE} s`);
+    const pid = (j) => `practice:${prSet.indexOf(j)}`;
+    practice = { from: pose(ends['practice-from']), to: pose(ends['practice-to']), cards: prSet.map((j) => card(pc.cands[j], pid(j))), sets: prSet.length ? [prSet.map(pid)] : [] };
+  }
+  // 소개 화면 애니메이션: demo 구간의 관절 보간 후보(없으면 처음 되는 후보). 카드 묶음과 따로 저장
+  const dc = res[demoKey].cands, demo = dc.find((c) => c.how === 'joint') || dc[0];
+  if (!demo) failed.push(`demo ${demoKey}: no feasible path`);
+  const approaches = [...new Set(spec.goals.map((g) => g.approach || 0))];
 
-  const r3 = (v) => v.map((x) => round(x, 3)), r4 = (v) => v.map((x) => round(x, 4));
-  const body = {   // hash 는 이 내용(이 순서)의 JSON 으로 잰다
-    start: { pos: r3(start.pos), dir: r3(start.dir), q: r4(start.q) },
-    goals: goals.map((g) => ({ id: g.id, pos: r3(g.pos), dir: r3(g.dir), q: r4(g.q) })),
-    obstacles: { rods: rods.map((o) => ({ a: r3(o.a), b: r3(o.b), r: o.r, kind: o.kind })), boxes: boxes.map((b) => ({ min: r3(b.min), max: r3(b.max) })) },
+  const body = {   // hash 는 이 내용(이 순서)의 JSON 으로 잰다. 참가자가 보는 것 전부(장면, 글, 숫자 정의, 경로)
+    id: spec.id, robot: 'M0609', cards: CARDS, sets: SETS,
+    common_cm: approaches.length === 1 ? Math.round(approaches[0] * 100) : null,   // 모든 후보가 같은 목적지 진입·이탈 직선(거리 지표에서 뺌). 목적지마다 다르면 null
+    name: spec.name, intro: spec.intro, base: spec.base, views: spec.views,
+    tool: { tcp: spec.tool.tcp, shapes: spec.tool.shapes },
+    obstacles: { rods: spec.obstacles.rods.map((o) => ({ ...o, a: r3(o.a), b: r3(o.b) })), boxes: spec.obstacles.boxes.map((b) => ({ ...b, min: r3(b.min), max: r3(b.max) })) },
+    people: (spec.people || []).map((h) => ({ parts: h.parts.map((o) => (o.c ? { c: r3(o.c), r: o.r } : { a: r3(o.a), b: r3(o.b), r: o.r })) })),
+    metrics: METRIC_LIST.map(metricMeta),
+    start: pose(start),
+    goals: goals.map((g) => ({ id: g.id, name: g.name, ...pose(g), approach_cm: Math.round((g.approach || 0) * 100) })),
     segments,
-    practice: { from: { pos: r3(p0.pos), dir: r3(p0.dir), q: r4(p0.q) }, to: { pos: r3(p1.pos), dir: r3(p1.dir), q: r4(p1.q) }, cards: prSet.map((j) => card(pc.cands[j], pid(j))), sets: prSet.length ? [prSet.map(pid)] : [] },
-    common_cm: Math.round(DEPART * 100),   // 모든 후보가 같은 칸 진입·이탈 직선(최소 여유 거리에서 뺌)
+    ...(practice ? { practice } : {}),
+    demo: demo ? { from: spec.demo[0], to: spec.demo[1], how: demo.how, q: demo.q, t: demo.t } : null,
   };
-  const nc = jobs.map(([k]) => res[k].cands.length).sort((a, b) => a - b);
+  const nc = jobs.map(([k]) => res[k].cands.length).sort((a, b) => a - b), names = METRIC_LIST.map((m) => m.key);
   const report = {
-    criterion: 'D-optimal, zero priors: maximize log det M, M = sum over sets of (1/J) sum_j (x_j - mean)(x_j - mean)^T, x = displayed [time_s, motion_cm, clearance_cm]',
+    criterion: `D-optimal, zero priors: maximize log det M, M = sum over sets of (1/J) sum_j (x_j - mean)(x_j - mean)^T, x = displayed [${names.join(', ')}]`,
     search: `coordinate ascent over segment versions until no improvement (${passes} passes)`,
     hard: `per set: no displayed dominance, no identical triple, tool-tip curves >= ${MIN_SPATIAL * 100} cm apart; ${CARDS} cards whenever a valid ${CARDS}-card set exists`,
-    preferred: `per segment, used when >= ${SETS} such sets exist (in this order): clearance range >= ${MIN_CLEAR_RANGE} cm, no displayed ties`,
+    preferred: `per segment, used when >= ${SETS} such sets exist (in this order): ${METRIC_LIST.filter((m) => m.preferRange).map((m) => `${m.key} range >= ${m.preferRange}`).join(', ') || '(no range rule)'}, no displayed ties`,
     feasible_candidates: { min: nc[0], median: nc[nc.length >> 1], max: nc[nc.length - 1] },
     segments_with_2_sets: Object.values(segments).filter((s) => s.sets.length === 2).length,
     ...summary(shownSets),
-    practice: body.practice.cards.map((c) => [c.time_s, c.motion_cm, c.clearance_cm]),
-    baseline_m0609_2: BASELINE,
+    ...(practice ? { practice: practice.cards.map((c) => names.map((k) => c[k])) } : {}),
   };
-  const out = {
-    version: VERSION, hash: createHash('sha256').update(JSON.stringify(body)).digest('hex'), robot: 'M0609', cards: CARDS, sets: SETS, common_cm: body.common_cm,
-    start: body.start, goals: body.goals, obstacles: body.obstacles, segments, practice: body.practice, design: report,
-  };
+  const out = { version: VERSION, hash: createHash('sha256').update(JSON.stringify(body)).digest('hex'), spec_hash: await specHash(spec.id), ...body, design: report };
   failed.forEach((f) => console.warn('warning:', f));
-  mkdirSync('public/data', { recursive: true });
-  writeFileSync('public/data/paths.json', JSON.stringify(out));
-  console.log(`wrote public/data/paths.json: ${Object.keys(segments).length}/${jobs.length} segments, ${report.n_sets} sets (${report.two_card_sets} with ${MIN_CARDS} cards, ${report.segments_with_2_sets} segments with ${SETS} sets), ` +
+  mkdirSync(DATA_DIR, { recursive: true });
+  writeFileSync(new URL(`${spec.id}.json`, DATA_DIR), JSON.stringify(out));
+  writeIndex();
+  console.log(`wrote public/data/tasks/${spec.id}.json: ${Object.keys(segments).length}/${jobs.length} segments, ${report.n_sets} sets (${report.two_card_sets} with ${MIN_CARDS} cards, ${report.segments_with_2_sets} segments with ${SETS} sets), ` +
     `log det per set ${report.logdet_per_set}, ${failed.length} failed, measure ${((t1 - t0) / 1000).toFixed(1)}s + design ${((Date.now() - t1) / 1000).toFixed(1)}s`);
   if (failed.length) process.exitCode = 1;
 }

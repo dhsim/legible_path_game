@@ -1,38 +1,27 @@
 // 화면 글(한국어, 영어). 참가자가 시작 화면에서 언어를 고르고, 고른 언어(lang)를 응답과 함께 저장한다.
 // 나이대, 로봇 경험, 설문 선택지는 언어와 관계없이 lib/config.js 의 값 그대로 저장하고, 영어 화면에서는 EN_OPTIONS 로 바꿔 보여 준다.
-
-export const GOAL_NAMES = {
-  ko: ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차'],
-  en: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'],   // 카드 이름(A/B/C)과 겹치지 않게 소문자
-};
+// 작업 이름·소개, 목적지 이름, 카드 숫자 이름과 결과 유형 글은 작업 데이터 파일(tasks/<id>/scene.mjs, lib/metrics.js 에서 옴)에 언어별로 있다.
 
 export const EN_OPTIONS = {
   '19~29세': '19–29', '30대': '30s', '40대': '40s', '50대 이상': '50 or older', '답하지 않음': 'Prefer not to say',
   '없음': 'None', '조금': 'A little', '업무로 다룸': 'I work with robots',
-  '이동 시간': 'Travel time', '툴 끝 이동 거리': 'Tool-tip travel', '최소 여유 거리': 'Min. clearance',
   '자연스러워 보여서': 'It looked natural', '구간마다 달랐음': 'It differed by segment', '기타': 'Other',
   '가까운 순서': 'Nearest goal next', '전체 이동이 짧아 보이는 순서': 'The order that looked shortest overall',
   '눈에 들어온 순서': 'Whatever caught my eye', '기준 없음': 'No particular rule',
   '주로 숫자': 'Mostly the numbers', '주로 로봇 움직임': "Mostly the robot's motion", '둘 다 비슷하게': 'Both about equally',
 };
 
-// 카드의 세 숫자: [이름, 단위]
-export const EN_METRICS = { time_s: ['Travel time', 's'], motion_cm: ['Tool-tip travel', 'cm'], clearance_cm: ['Min. clearance', 'cm'] };
-
-// 성향 유형 이름과 한 줄 설명(한국어는 lib/config.js 의 TENDENCY 와 lib/scoring.js 문구를 그대로 씀)
-export const EN_TYPES = {
-  time_s: { name: 'Speed first', line: 'This time, you often chose faster routes.' },
-  clearance_cm: { name: 'Clearance first', line: 'This time, you often chose routes farther from obstacles.' },
-  motion_cm: { name: 'Less motion', line: 'This time, you often chose routes with less motion.' },
-  mixed: { name: 'Mixed', line: 'This time, your three scores were close to each other.' },
-  none: { name: 'Not enough choices to compare', line: '' },
+// 지표 하나가 앞서지 않은 결과(mixed)와 비교할 선택이 부족한 결과(none)의 유형 이름과 한 줄 설명. 지표 유형은 lib/metrics.js 의 text
+export const TYPES = {
+  ko: { mixed: { name: '복합형', line: '이번에는 가장 높은 두 점수가 서로 비슷했어요' }, none: { name: '비교할 선택이 부족해요', line: '' } },
+  en: { mixed: { name: 'Mixed', line: 'This time, your two highest scores were close to each other.' }, none: { name: 'Not enough choices to compare', line: '' } },
 };
 
 export const STR = {
   ko: {
     title: '로봇 경로 고르기',
-    intro: (n, m) => `로봇 팔이 갈 다음 목적지를 화면에서 눌러 정하고, 그곳까지 어떤 경로로 갈지 골라 주세요. 목적지 ${n}곳을 모두 들르면 끝납니다. 약 ${m}분 걸립니다.`,
-    note: '로봇이 움직일 경로를 고를 때 사람들이 이동 시간, 움직임, 장애물과의 거리 중 무엇을 중요하게 보는지 알아보는 연구입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 닉네임, 나이대, 로봇 경험, 고른 경로와 답, 단계별 시각, 화면 크기와 브라우저 종류, 이 브라우저에 만든 무작위 번호를 저장합니다. 시작하면 끝까지 하지 않아도 시작했다는 기록이 남습니다. IP 주소는 저장하지 않습니다. 이름이나 연락처는 쓰지 마세요.',
+    intro: (t, n, m) => `로봇 팔이 갈 다음 목적지를 화면에서 눌러 정하고, 그곳까지 어떤 경로로 갈지 골라 주세요. 작업 ${t}개에서 목적지 ${n}곳씩을 모두 들르면 끝납니다. 약 ${m}분 걸립니다.`,
+    note: '로봇이 움직일 경로를 고를 때 사람들이 이동 시간, 움직임, 장애물이나 사람과의 거리 같은 것 중 무엇을 중요하게 보는지 알아보는 연구입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 닉네임, 나이대, 로봇 경험, 고른 경로와 답, 단계별 시각, 화면 크기와 브라우저 종류, 이 브라우저에 만든 무작위 번호를 저장합니다. 시작하면 끝까지 하지 않아도 시작했다는 기록이 남습니다. IP 주소는 저장하지 않습니다. 이름이나 연락처는 쓰지 마세요.',
     consent: '만 19세 이상이며, 위 안내를 읽고 참여에 동의합니다.',
     errConsent: '참여하려면 동의란에 표시해 주세요.',
     testMode: ' (시험 모드)',
@@ -41,10 +30,14 @@ export const STR = {
     errProfile: '나이대와 로봇 경험을 골라 주세요. 답하기 싫으면 "답하지 않음"을 고르면 됩니다.',
     route: (label) => `경로 ${label}`,
     cardHint: '카드를 누르면 로봇이 그 경로로 움직입니다. 여러 번 봐도 됩니다.',
-    cardNote: (cm) => `툴 끝 이동 거리: 로봇 끝에 달린 막대가 움직인 길이. 최소 여유 거리: 옮기는 동안 로봇(받침 제외)과 틀·봉·상자 사이 가장 짧은 거리. 로봇을 공 모양들로 근사해 재므로 실제 겉면 사이 거리와 조금 다를 수 있고, 목적지에 넣고 빼는 ${cm}cm 는 모든 길이 같아서 뺌.`,
+    commonNote: (cm) => `목적지에 넣고 빼는 ${cm == null ? '' : `${cm}cm `}직선은 모든 길이 같아서 '옮기는 동안' 잰 숫자에서 뺌.`,
     confirm: '이 경로로 결정',
     playLimit: '재생을 많이 해서 더는 재생하지 않아요. 카드를 눌러 고른 뒤 결정해 주세요.',
     practiceTitle: '연습', practiceSub: '조작에 익숙해지기 위한 연습입니다. 이 선택은 결과에 들어가지 않습니다.',
+    preparing: '다음 작업을 준비하는 중…',
+    taskTitle: (i, n, name) => `작업 ${i} / ${n}: ${name}`,
+    introHint: '위 화면에서 로봇이 이 작업을 하는 모습을 보여 줍니다. 다 읽었으면 시작해 주세요.',
+    introGo: '이 작업 시작',
     goalTitle: (i, n) => `다음 목적지 고르기 (${i} / ${n})`,
     goalAsk: (left) => `위 화면에서 로봇이 다음에 갈 목적지를 눌러 주세요. 남은 곳: <b>${left}</b>`,
     goalHelp: '화면을 끌면 돌려 볼 수 있습니다. 숫자가 붙은 곳은 이미 들른 곳입니다. "이 목적지로 가기"를 누르기 전까지는 다른 목적지로 바꿀 수 있고, 누른 뒤에 경로 카드가 나옵니다.',
@@ -57,11 +50,8 @@ export const STR = {
     segSubHidden: '로봇의 움직임을 보고 마음에 드는 경로를 골라 주세요.',
     checkTitle: '확인 문제',
     checkIntro: '처음 연습에서 본 카드입니다. 카드를 보고 답해 주세요.',
-    checkFastest: '이동 시간이 가장 짧은 경로는?',
-    checkLeastMotion: '툴 끝 이동 거리가 가장 짧은 경로는?',
-    checkFarthest: '최소 여유 거리가 가장 큰 경로는?',
     checkUnknown: '모르겠음',
-    errCheck: '세 문항에 모두 답해 주세요. 모르면 "모르겠음"을 골라 주세요.',
+    errCheck: '모든 문항에 답해 주세요. 모르면 "모르겠음"을 골라 주세요.',
     moving: '로봇이 고른 경로로 움직이는 중…',
     startName: '출발 위치',
     surveyTitle: '마지막 질문',
@@ -74,16 +64,16 @@ export const STR = {
     submit: '제출하고 결과 보기',
     dryRun: '시험 모드라 저장하지 않았습니다.',
     errSave: '저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.',
-    myRoute: (route) => `방문 순서: ${route}`,
-    myBest: (n, t, c, m) => `${n}구간 중 가장 빠른 길 <b>${t}번</b>, 장애물과 가장 먼 길 <b>${c}번</b>, 가장 적게 움직이는 길 <b>${m}번</b>을 골랐어요.`,
+    myRoute: (task, route) => `${task} 방문 순서: ${route}`,
+    myBest: (items) => `${items.map((x) => `${x.best} <b>${x.n}구간 중 ${x.k}번</b>`).join(', ')}을 골랐어요.`,
     mySwitch: (s) => (s ? `목적지를 <b>${s}번</b> 바꿔 보며 순서를 고민했어요.` : '목적지를 한 번도 바꾸지 않고 바로 정했어요.'),
     myPlays: (p, from, to, sec) => `경로를 <b>${p}번</b> 재생해 봤고, 가장 오래 고민한 구간은 ${from} → ${to} (${sec}초)였어요.`,
     myType: '나의 경로 유형',
-    bars: { time_s: '빠름', clearance_cm: '여유 거리', motion_cm: '적은 움직임' },
     noCompare: '(비교할 선택 부족)',
     choicesTitle: '이번 판에서 이런 선택을 했어요',
-    finalRoute: (t, m, c) => `내가 만든 최종 경로: 총 이동 시간 <b>${t}초</b>, 툴 끝 이동 거리 <b>${m}cm</b>, 가장 작았던 여유 거리 <b>${c}cm</b>`,
-    replay: (x) => `최종 경로 다시 보기 (${x}배속)`,
+    finalRoute: (task, parts) => `${task}에서 만든 최종 경로: ${parts.map(([label, v]) => `${label} <b>${v}</b>`).join(', ')}`,
+    total: { sum: (l) => `총 ${l}`, min: (l) => `가장 작았던 ${l}`, max: (l) => `가장 컸던 ${l}` },
+    replay: (task, x) => `${task} 최종 경로 다시 보기 (${x}배속)`,
     aboutTitle: '이 유형은요',
     disclaimer: '이번 경로 선택을 요약한 것이며, 성격이나 실제 안전성을 잰 검사는 아닙니다.',
     thanks: '참여해 주셔서 고맙습니다.',
@@ -91,8 +81,8 @@ export const STR = {
   },
   en: {
     title: 'Pick a Robot Route',
-    intro: (n, m) => `Tap the robot arm's next goal in the scene to set it, then choose the route it takes to get there. The game ends when all ${n} goals have been visited. It takes about ${m} minutes.`,
-    note: 'This study looks at what people care about most, among travel time, motion and distance from obstacles, when choosing the route a robot will take. Taking part is voluntary, and you can stop at any time. We save your nickname, age group, robot experience, the routes and answers you choose, the time of each step, your screen size and browser type, and a random number created in this browser. Once you start, a record that you started is kept even if you do not finish. IP addresses are not saved. Please do not enter your name or contact details.',
+    intro: (t, n, m) => `Tap the robot arm's next goal in the scene to set it, then choose the route it takes to get there. There are ${t} tasks, and each ends when all ${n} of its goals have been visited. It takes about ${m} minutes.`,
+    note: 'This study looks at what people care about most, such as travel time, motion, or distance from obstacles or people, when choosing the route a robot will take. Taking part is voluntary, and you can stop at any time. We save your nickname, age group, robot experience, the routes and answers you choose, the time of each step, your screen size and browser type, and a random number created in this browser. Once you start, a record that you started is kept even if you do not finish. IP addresses are not saved. Please do not enter your name or contact details.',
     consent: 'I am 19 or older, I have read the information above, and I agree to take part.',
     errConsent: 'Please check the consent box to take part.',
     testMode: ' (test mode)',
@@ -101,10 +91,14 @@ export const STR = {
     errProfile: 'Please choose your age group and robot experience. If you prefer not to answer, choose "Prefer not to say".',
     route: (label) => `Route ${label}`,
     cardHint: 'Tap a card to watch the robot move along that route. You can watch more than once.',
-    cardNote: (cm) => `Tool-tip travel: how far the bar at the end of the robot moves. Min. clearance: the shortest distance between the robot (excluding its base) and the frame, poles and boxes while moving. It is measured on an approximation of the robot made of spheres, so it may differ slightly from the distance between the real surfaces. The ${cm} cm going into and out of each goal is the same for every route, so it is left out.`,
+    commonNote: (cm) => `The straight line ${cm == null ? '' : `(${cm} cm) `}going into and out of each goal is the same for every route, so it is left out of the numbers measured 'while moving'.`,
     confirm: 'Choose this route',
     playLimit: 'You have replayed many times, so playback is now off. Tap a card to select it, then confirm.',
     practiceTitle: 'Practice', practiceSub: 'A practice round to get used to the controls. This choice does not count toward your result.',
+    preparing: 'Preparing the next task…',
+    taskTitle: (i, n, name) => `Task ${i} / ${n}: ${name}`,
+    introHint: 'The scene above shows the robot doing this task. Start when you have read this.',
+    introGo: 'Start this task',
     goalTitle: (i, n) => `Choose the next goal (${i} / ${n})`,
     goalAsk: (left) => `In the scene above, tap where the robot should go next. Remaining: <b>${left}</b>`,
     goalHelp: 'Drag the scene to rotate it. Goals with a number have already been visited. You can switch to another goal until you tap "Go to this goal"; the route cards appear after that.',
@@ -117,11 +111,8 @@ export const STR = {
     segSubHidden: 'Watch the robot motion and pick the route you like.',
     checkTitle: 'Quick check',
     checkIntro: 'These are the cards from the practice round. Please answer by looking at the cards.',
-    checkFastest: 'Which route has the shortest travel time?',
-    checkLeastMotion: 'Which route has the shortest tool-tip travel?',
-    checkFarthest: 'Which route has the largest min. clearance?',
     checkUnknown: "I don't know",
-    errCheck: 'Please answer all three questions. If you are not sure, choose "I don\'t know".',
+    errCheck: 'Please answer every question. If you are not sure, choose "I don\'t know".',
     moving: 'The robot is moving along your route…',
     startName: 'Start',
     surveyTitle: 'Last questions',
@@ -134,16 +125,16 @@ export const STR = {
     submit: 'Submit and see my result',
     dryRun: 'Test mode: nothing was saved.',
     errSave: 'Could not save. Please check your internet connection and tap again.',
-    myRoute: (route) => `Visit order: ${route}`,
-    myBest: (n, t, c, m) => `Out of ${n} segments, you chose the fastest route <b>${t}</b> times, the route farthest from obstacles <b>${c}</b> times, and the route with the least motion <b>${m}</b> times.`,
+    myRoute: (task, route) => `${task} visit order: ${route}`,
+    myBest: (items) => `You chose ${items.map((x) => `${x.best} <b>${x.k}</b> of ${x.n} times`).join(', ')}.`,
     mySwitch: (s) => (s ? `You switched goals <b>${s}</b> times while thinking about the order.` : 'You never switched goals and decided right away.'),
     myPlays: (p, from, to, sec) => `You played routes <b>${p}</b> times, and spent the longest on ${from} → ${to} (${sec} s).`,
     myType: 'My route type',
-    bars: { time_s: 'Speed', clearance_cm: 'Clearance', motion_cm: 'Less motion' },
     noCompare: '(not enough choices to compare)',
     choicesTitle: 'Your choices this round',
-    finalRoute: (t, m, c) => `Your final route: total travel time <b>${t} s</b>, tool-tip travel <b>${m} cm</b>, smallest clearance <b>${c} cm</b>`,
-    replay: (x) => `Replay final route (${x}× speed)`,
+    finalRoute: (task, parts) => `Your final route in ${task}: ${parts.map(([label, v]) => `${label} <b>${v}</b>`).join(', ')}`,
+    total: { sum: (l) => `total ${l.toLowerCase()}`, min: (l) => `smallest ${l.toLowerCase()}`, max: (l) => `largest ${l.toLowerCase()}` },
+    replay: (task, x) => `Replay final route in ${task} (${x}× speed)`,
     aboutTitle: 'About this type',
     disclaimer: 'This summarizes your route choices this round. It is not a test of personality or of real-world safety.',
     thanks: 'Thank you for taking part.',

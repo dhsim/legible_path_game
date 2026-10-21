@@ -1,0 +1,14 @@
+{
+ "tasks": [
+  {
+   "id": "shelf",
+   "file": "shelf.json",
+   "version": "m0609-4",
+   "hash": "02cdb6f42323525dc280300a5f71a0b4f723b643fc52d6832f2d28e51daeffba",
+   "name": {
+    "ko": "선반 칸",
+    "en": "Shelf bays"
+   }
+  }
+ ]
+}
