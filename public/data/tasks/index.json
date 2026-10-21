@@ -11,6 +11,16 @@
    }
   },
   {
+   "id": "C2",
+   "file": "C2.json",
+   "version": "m0609-4",
+   "hash": "78809af1c5a0fe2607131043b78109d9aff55d8e83f63cfda33af5086c7145b8",
+   "name": {
+    "ko": "가득 찬 컵 나르기",
+    "en": "Carrying a full cup"
+   }
+  },
+  {
    "id": "T1",
    "file": "T1.json",
    "version": "m0609-4",
