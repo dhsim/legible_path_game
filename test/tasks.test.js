@@ -107,6 +107,7 @@ test('작업 전용 지표도 라이브러리와 같은 모양이고, 같은 key
     const { metrics } = await loadTask(id);
     for (const [k, m] of Object.entries(metrics)) {
       assert.equal(m.key, k);
+      assert.ok(k.startsWith(`${id}_`), `task metric ${k} must start with '${id}_'`);
       assert.ok(isText(m.label) && isText(m.unit) && ['asc', 'desc'].includes(m.better) && Number.isInteger(m.decimals) && m.minDiff > 0 && ['sum', 'min', 'max'].includes(m.total) && typeof m.compute === 'function', k);
       for (const l of LANGS) for (const t of TEXT_KEYS) assert.ok(t in (m.text?.[l] ?? {}), `${k}.text.${l}.${t}`);
     }

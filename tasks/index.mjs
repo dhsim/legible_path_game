@@ -3,7 +3,7 @@
 // ==== 작업 추가 규칙 ====
 // 만들 파일(공용 파일은 이 목록의 한 줄 말고는 고치지 않음):
 //   1. tasks/<id>/scene.mjs   export default 로 아래 모양의 객체(계산해서 만들어도 되지만 내보내는 값은 숫자·글·배열만)
-//   2. tasks/<id>/metrics.mjs (선택) export default { <key>: 지표 } — lib/metrics.js 와 같은 모양. 라이브러리에 없는 지표만, 같은 key 금지
+//   2. tasks/<id>/metrics.mjs (선택) export default { <key>: 지표 } — lib/metrics.js 와 같은 모양. 라이브러리에 없는 지표만, key 는 '<id>_' 로 시작(작업끼리 겹치지 않게)
 //   3. 아래 TASKS 에 한 줄:  <id>: () => import('./<id>/scene.mjs'),
 //   4. node scripts/make_paths.mjs --task <id> --workers 4   → public/data/tasks/<id>.json 생성, index.json 갱신(둘 다 커밋)
 //      브랜치를 합칠 때 index.json 이 충돌하면 node scripts/make_paths.mjs --index 로 다시 만든다(파일들에서 읽어 만듦)

@@ -110,7 +110,11 @@ test('시작 등록: sessions 탭에 한 행, 붙인 행 번호와 그 번호의
     assert.equal((await run(start, startBody({ session_id: 'se2', lang: 'jp' }))).code, 400);
     assert.equal((await run(start, startBody({ session_id: '' }))).code, 400);
     assert.equal((await run(start, startBody({ tasks: ['bad id!'] }))).code, 400);   // 작업 id 형식만(임의 글자 저장 방지)
+    assert.equal((await run(start, startBody({ is_test: false, is_pilot: false, src: '', tasks: ['shelf', 'shelf'] }))).code, 400);   // 본 실험 세션은 STUDY_TASKS 만(배정 자리를 헛되이 쓰지 않게)
+    assert.equal((await run(start, startBody({ is_test: false, is_pilot: false, src: '', tasks: [...STUDY_TASKS].reverse() }))).code, 400);   // 배정 전 A, B 순서 그대로
     assert.equal(store.rows.length, 1);
+    assert.equal((await run(start, startBody({ session_id: 'se3', is_test: false, is_pilot: false, src: '' }))).code, 200);
+    assert.equal(store.rows.length, 2);
   });
   await withStore(fakeStore({ fail: true }), async () => assert.equal((await run(start, startBody())).code, 500));
   assert.deepEqual([appendedRow(null), appendedRow({}), appendedRow({ updates: { updatedRange: 'x' } })], [null, null, null]);

@@ -20,7 +20,7 @@ import { linkFrames, apply, LIMITS } from '../lib/robot.js';
 import { timeProfile } from '../lib/timing.js';
 import { CARDS, MIN_CARDS } from '../lib/config.js';
 import { METRICS, metricMeta, shownValue, beats as beatsBy } from '../lib/metrics.js';
-import { loadTask } from '../tasks/index.mjs';
+import { loadTask, TASKS } from '../tasks/index.mjs';
 
 export const VERSION = 'm0609-4';   // 4: 작업마다 데이터 파일, 작업의 지표 3개, 사람 제약, shelf 목적지 5곳
 const deg = Math.PI / 180;
@@ -435,9 +435,12 @@ export async function specHash(id) {
   return createHash('sha256').update(JSON.stringify(spec) + src).digest('hex');
 }
 const DATA_DIR = new URL('../public/data/tasks/', import.meta.url);
-// 작업 목록: 데이터 파일들에서 다시 만든다(브랜치마다 작업을 더해도 이 명령 하나로 맞출 수 있게)
+// 작업 목록: 등록된 작업(tasks/index.mjs)의 데이터 파일들에서 다시 만든다(브랜치마다 작업을 더해도 이 명령 하나로 맞출 수 있게).
+// 등록에서 빠진 작업의 파일이 남아 있으면 목록에 넣지 않고 알린다(화면과 서버는 목록에 있는 작업만 씀)
 export function writeIndex() {
-  const tasks = readdirSync(DATA_DIR).filter((f) => f.endsWith('.json') && f !== 'index.json').sort().map((file) => {
+  const files = readdirSync(DATA_DIR).filter((f) => f.endsWith('.json') && f !== 'index.json');
+  for (const f of files) if (!Object.hasOwn(TASKS, f.slice(0, -5))) console.warn(`warning: ${f} is not a registered task; left out of index.json`);
+  const tasks = files.filter((f) => Object.hasOwn(TASKS, f.slice(0, -5))).sort().map((file) => {
     const d = JSON.parse(readFileSync(new URL(file, DATA_DIR), 'utf8'));
     return { id: d.id, file, version: d.version, hash: d.hash, name: d.name };
   });
