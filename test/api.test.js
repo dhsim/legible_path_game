@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import handler, { DATAS, MAX_BODY } from '../api/submit.js';
 import { setStoreForTest, signJwt, readJson } from '../api/_shared.js';
 import { generateKeyPairSync, createVerify } from 'node:crypto';
-import { SHEET_HEADERS, pickSubmission, submissionRow, validateSubmission } from '../lib/validate.js';
-import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_USE_FREQ, ATI_PAGE, PTT } from '../lib/config.js';
-import start, { appendedRow } from '../api/start.js';
+import { SHEET_HEADERS, CELL_MAX, pickSubmission, submissionRow, validateSubmission, validateStart } from '../lib/validate.js';
+import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_USE_FREQ, ATI_PAGE, PTT, PATH_REASONS, ORDER_REASONS, LOOK_AT } from '../lib/config.js';
+import start, { appendedRow, MAX_START_BODY } from '../api/start.js';
 
 function call(method, body) {
   const res = { code: 0, json: null, status(c) { this.code = c; return this; }, json(j) { this.json = j; return this; } };
@@ -163,40 +163,62 @@ test('시트 행: 45,000자 경계에 이모지가 걸려도 반으로 자르지
   assert.equal(submissionRow(doc, 'h', 'now'), null);
 });
 
-// 검사를 통과하는 가장 큰 응답: 본 실험 작업 2개(여기서는 shelf 데이터를 이름만 바꿔 씀) × 목적지 5곳, 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개,
-// 모든 id 64자, 큰 숫자, 설문 글 500자(한국어, UTF-8 3바이트). 요청 한도(MAX_BODY)와 시트 두 칸 안에 들어가야 한다
-test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', (t) => {
-  const datas = { [PRACTICE_TASK]: data, ...Object.fromEntries(STUDY_TASKS.map((id) => [id, { ...data, id, hash: `h-${id}` }])) };
-  const TT = 4.0e12, id64 = (c) => c.repeat(64);
+// 검사를 통과하는 가장 큰 응답: 등록된 작업 중 어느 두 작업을 해도(?tasks= 시험, owner 가 고를 본 실험 작업) 요청 한도(MAX_BODY)와 시트 두 칸 안에 들어가야 한다.
+// 작업마다 실제 데이터에서 가장 긴 응답(목적지 순서 120가지 중, 구간마다 id 가 가장 긴 카드 묶음과 후보 id, 아직 안 간 목적지 중 가장 긴 id), 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개,
+// 큰 숫자, 글자 칸(id 64자, 판 32자, 설문 글 500자, 브라우저 정보 300자)은 JSON 에서 가장 길어지는 글자로 채운다.
+// 측정: JSON.stringify('\u0001'.repeat(10)) 는 따옴표 빼고 60바이트·60자(글자마다 \u0001 여섯 자), '가' 는 30바이트·10자, 이모지는 40바이트·20자(node -e)
+test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감(등록된 작업의 모든 두 작업 조합)', (t) => {
+  const TT = 4.0e12, wide = (n) => '\u0001'.repeat(n), size = (x) => Buffer.byteLength(JSON.stringify(x), 'utf8');
+  const longest = (xs) => xs.reduce((a, b) => (size(b) > size(a) ? b : a));
   const big = (entry) => {
-    const ids = entry.sets[0];
-    return { set_index: 0, shown: ids.map((id, pos) => ({ cand_id: id, label: 'ABC'[pos], color: '#e4572e', pos })), chosen: ids[0], t_shown: TT, t_confirm: TT + 1, decision_ms: 123456.789,
-      view_changes: 10000, hidden_ms: 123456789.123, played_full: false, play_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ cand_id: ids[k % ids.length], t_start: TT + 0.123, t_end: TT + 0.456, full: false })) };
+    const ids = longest(entry.sets), top = longest(ids);
+    return { set_index: entry.sets.indexOf(ids), shown: ids.map((id, pos) => ({ cand_id: id, label: 'ABC'[pos], color: '#e4572e', pos })), chosen: top, t_shown: TT, t_confirm: TT + 1, decision_ms: 123456.789,
+      view_changes: 10000, hidden_ms: 123456789.123, played_full: false, play_events: Array.from({ length: MAX_PLAYS }, () => ({ cand_id: top, t_start: TT + 0.123, t_end: TT + 0.456, full: false })) };
   };
-  const order = data.goals.map((g) => g.id).sort((a, b) => b.length - a.length);   // 긴 id 먼저
-  const task = (id, position) => ({ task_id: id, position, data_version: data.version, data_hash: `h-${id}`, t_intro_shown: TT, t_intro_ack: TT + 1, intro_played_full: false, order,
-    segments: order.map((to, i) => {
-      const from = i ? order[i - 1] : 'start', left = order.slice(i);
-      return { index: i, from, to, t_goal_shown: TT, t_goal_commit: TT + 1, goal_view_changes: 10000, goal_hidden_ms: 123456789.123,
-        goal_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : left[k % left.length], t: TT + 0.5 })), ...big(data.segments[`${from}>${to}`]) };
-    }) });
+  const perms = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+  const taskRecord = (id, position) => {
+    const d = DATAS[id];
+    return longest(perms(d.goals.map((g) => g.id)).map((order) => ({ task_id: id, position, data_version: d.version, data_hash: d.hash, t_intro_shown: TT, t_intro_ack: TT + 1, intro_played_full: false, order,
+      segments: order.map((to, i) => {
+        const from = i ? order[i - 1] : 'start', far = longest(order.slice(i));
+        return { index: i, from, to, t_goal_shown: TT, t_goal_commit: TT + 1, goal_view_changes: 10000, goal_hidden_ms: 123456789.123,
+          goal_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : far, t: TT + 0.5 })), ...big(d.segments[`${from}>${to}`]) };
+      }) })));
+  };
   // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 숫자 글(98.5), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
-  const longest = (xs) => xs.reduce((a, b) => (Buffer.byteLength(b) > Buffer.byteLength(a) ? b : a));
-  const scale = (keys, t) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: t + 0.123, t_submit: t + 1.123 });
-  const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
-    robot_exp_years: 98.5, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
-    condition: 'numbers_shown', lang: 'ko', study_version: 'x'.repeat(32), is_test: false, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },
-    assignment: { source: 'server', row: 1000002, order: 'AB', tasks: [...STUDY_TASKS] }, task_order: [...STUDY_TASKS],
-    practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...big(data.practice),
-      check: { ...Object.fromEntries(data.metrics.flatMap((m) => [[m.key, 'unknown'], [`${m.key}_ok`, false]])), t_shown: TT + 2, t_answer: TT + 3 } },
-    tasks: STUDY_TASKS.map(task),
-    survey: { path_reason: 'clearance_cm', order_reason: '전체 이동이 짧아 보이는 순서', look_at: '둘 다 비슷하게', clarity: 5, security: 5, frustration: 5, free_text: '가'.repeat(500) },
-    timestamps: { start: TT - 10, survey_shown: TT, survey_submit: TT + 1 }, hidden_ms: 123456789.123, user_agent: 'u'.repeat(300) };
-  assert.deepEqual(validateSubmission(p, datas), []);   // 정말 받아들여지는 응답인지(공허하게 작은 응답으로 통과하지 않게)
-  const body = JSON.stringify(p), bytes = Buffer.byteLength(body, 'utf8');
-  t.diagnostic(`largest valid payload: ${bytes} bytes (limit ${MAX_BODY})`);
-  assert.ok(bytes > 70_000, `${bytes} bytes: test payload is not near the maximum`);
-  assert.ok(bytes <= MAX_BODY, `${bytes} bytes > ${MAX_BODY}`);
-  assert.ok(!readJson({ body }, MAX_BODY).status);
-  assert.ok(submissionRow(pickSubmission(p), 'h', 'now'), 'does not fit in two cells');
+  const scale = (keys, at) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: at + 0.123, t_submit: at + 1.123 });
+  const payload = (A, B) => {
+    const tasks = [A, B], study = tasks.every((id, i) => id === STUDY_TASKS[i]);   // 본 실험 작업이면 is_test false(한 글자 더 김), 아니면 시험 응답
+    return { submission_id: wide(64), browser_id: wide(64), session_id: wide(64), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
+      robot_exp_years: 98.5, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
+      condition: 'numbers_shown', lang: 'ko', study_version: wide(32), is_test: !study, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },
+      assignment: { source: 'server', row: 1000002, order: 'AB', tasks }, task_order: tasks,
+      practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...big(data.practice),
+        check: { ...Object.fromEntries(data.metrics.flatMap((m) => [[m.key, 'unknown'], [`${m.key}_ok`, false]])), t_shown: TT + 2, t_answer: TT + 3 } },
+      tasks: tasks.map(taskRecord),
+      survey: { path_reason: longest([...PATH_REASONS, ...tasks.flatMap((id) => DATAS[id].metrics.map((m) => m.key))]), order_reason: longest(ORDER_REASONS), look_at: longest(LOOK_AT),
+        clarity: 5, security: 5, frustration: 5, free_text: wide(500) },
+      timestamps: { start: TT - 10, survey_shown: TT, survey_submit: TT + 1 }, hidden_ms: 123456789.123, user_agent: wide(300) };
+  };
+  const ids = Object.keys(DATAS);
+  assert.ok(STUDY_TASKS.every((id) => ids.includes(id)), 'study tasks must be registered');
+  let worst = { bytes: 0 };
+  for (const A of ids) for (const B of ids) {
+    if (A === B) continue;
+    const p = payload(A, B);
+    assert.deepEqual(validateSubmission(p, DATAS), [], `${A},${B}`);   // 정말 받아들여지는 응답인지(공허하게 작은 응답으로 통과하지 않게)
+    const body = JSON.stringify(p), bytes = Buffer.byteLength(body, 'utf8');
+    assert.ok(bytes <= MAX_BODY, `${A},${B}: ${bytes} bytes > ${MAX_BODY}`);
+    assert.ok(!readJson({ body }, MAX_BODY).status);
+    assert.ok(submissionRow(pickSubmission(p), 'h', 'now'), `${A},${B}: does not fit in two cells`);
+    if (bytes > worst.bytes) worst = { bytes, pair: `${A},${B}`, chars: JSON.stringify(pickSubmission(p)).length };
+  }
+  t.diagnostic(`largest valid payload: ${worst.bytes} bytes (${worst.pair}, limit ${MAX_BODY}); stored JSON ${worst.chars} chars (two cells ${2 * CELL_MAX})`);
+  assert.ok(worst.bytes > 70_000, `${worst.bytes} bytes: test payload is not near the maximum`);
+  // 시작 등록(/api/start, 한도 2,000바이트): 받아들이는 가장 큰 본문
+  const sb = { session_id: wide(64), browser_id: wide(64), condition: 'numbers_shown', lang: 'ko', study_version: wide(32), data_version: wide(32), tasks: ['A'.repeat(32), 'B'.repeat(32)],
+    is_test: true, is_pilot: false, src: 'friend', t_start: TT + 0.123 };
+  assert.deepEqual(validateStart(sb), []);
+  t.diagnostic(`largest valid start body: ${size(sb)} bytes (limit ${MAX_START_BODY})`);
+  assert.ok(size(sb) <= MAX_START_BODY);
 });

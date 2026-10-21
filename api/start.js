@@ -11,9 +11,12 @@ import { taskOrderForRow } from '../lib/config.js';
 // 'sessions!A7:L7' → 7. 못 읽으면 null(화면이 무작위 순서로 대신함)
 export const appendedRow = (resp) => { const m = /![A-Z]+(\d+)/.exec(resp?.updates?.updatedRange ?? ''); return m ? Number(m[1]) : null; };
 
+// 시작 본문 한도(UTF-8 바이트): 받아들이는 가장 큰 본문(id 64자, 판 32자, 작업 id 32자 두 개)도 이 안에 든다. 측정: test/api.test.js '가장 큰 응답' (node --test test/api.test.js)
+export const MAX_START_BODY = 2_000;
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method not allowed' });
-  const { body: p, status, error } = readJson(req, 2_000);
+  const { body: p, status, error } = readJson(req, MAX_START_BODY);
   if (status) return res.status(status).json({ ok: false, error });
   const errors = validateStart(p);
   if (errors.length) return res.status(400).json({ ok: false, errors });
