@@ -39,6 +39,12 @@ npm test                # 자동 검사 전체(기구학, 시간 배분, 경로 
 
 Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `GOOGLE_SHEET_ID`, `GOOGLE_SA_EMAIL`, `GOOGLE_SA_KEY` 를 넣습니다. 화면은 정적 파일로, `api/` 는 서버 함수로 배포됩니다.
 
+화면(`dist/`)은 main 이 바뀔 때마다 GitHub Actions(`.github/workflows/firebase-hosting.yml`)가 Firebase Hosting 에 배포합니다. Firebase 무료 요금제로는 서버 함수를 올릴 수 없어 `api/` 는 위처럼 따로 둡니다.
+
+1. Firebase 프로젝트 주인이 Google Cloud 의 서비스 계정 페이지에서 배포용 서비스 계정을 만들고 역할 Firebase Hosting 관리자(`roles/firebasehosting.admin`), API 키 뷰어(`roles/serviceusage.apiKeysViewer`), Firebase 인증 관리자(`roles/firebaseauth.admin`)를 줍니다. 그 계정의 JSON 키를 받습니다([설명](https://github.com/FirebaseExtended/action-hosting-deploy/blob/main/docs/service-account.md)).
+2. 저장소 주인이 저장소 설정에 비밀 값 `FIREBASE_SERVICE_ACCOUNT`(JSON 키 내용)와 변수 `FIREBASE_PROJECT_ID`(Firebase 프로젝트 ID)를 넣습니다. 변수가 없으면 배포 작업은 건너뜁니다.
+3. 키 파일은 커밋하지 않고, 다 넣은 뒤에는 지웁니다.
+
 ## 로봇 모델
 
 두산 M0609 는 두산이 공개한 공식 모델(BSD-3)을 씁니다. 출처, 커밋, 라이선스 원문은 `public/models/m0609/LICENSE.txt` 에 있습니다. 회사 내부 메시와 코드는 넣지 않습니다.
