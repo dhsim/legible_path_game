@@ -1,0 +1,74 @@
+# Firebase 배포.
+#   main 에 push: 테스트와 빌드 후 화면(Hosting, dist/)과 저장 서버(Cloud Functions, functions/)를 함께 배포한다.
+#   PR: 화면만 미리보기 채널에 올리고 PR 에 주소를 단다(미리보기의 /api 는 실제 배포된 함수로 간다. 시험할 때는 ?test=1).
+# 저장소 설정(Settings > Secrets and variables > Actions)에 아래가 있어야 돈다. FIREBASE_PROJECT_ID 변수가 없으면 건너뛴다.
+#   비밀 값 FIREBASE_SERVICE_ACCOUNT: 배포용 서비스 계정 JSON 키 전체
+#   변수 FIREBASE_PROJECT_ID: Firebase 프로젝트 ID / 변수 GOOGLE_SHEET_ID: 응답을 받을 스프레드시트 ID
+# Cloud Functions 배포는 Blaze(종량제) 요금제가 필요하다. 설정 방법은 DEPLOY.md
+# ref: https://github.com/FirebaseExtended/action-hosting-deploy
+# ref: https://firebase.google.com/docs/functions/config-env (functions/.env)
+name: firebase-deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'push' && vars.FIREBASE_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm ci
+        working-directory: functions
+      - name: functions/.env (시트 ID)
+        run: |
+          test -n "$GOOGLE_SHEET_ID" || { echo "repository variable GOOGLE_SHEET_ID is empty"; exit 1; }
+          printf 'GOOGLE_SHEET_ID=%s\n' "$GOOGLE_SHEET_ID" > functions/.env
+        env:
+          GOOGLE_SHEET_ID: ${{ vars.GOOGLE_SHEET_ID }}
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: firebase deploy (hosting + functions)
+        run: npx --yes firebase-tools@15 deploy --only hosting,functions --project "$PROJECT_ID" --non-interactive --force
+        env:
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+
+  preview:
+    # 다른 사람의 fork 에서 온 PR 에는 비밀 값이 없으므로 같은 저장소의 PR 만
+    if: ${{ github.event_name == 'pull_request' && vars.FIREBASE_PROJECT_ID != '' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          expires: 7d

@@ -14,7 +14,15 @@ const paths = {
 const shown = (a, b) => [{ cand_id: a, label: 'A', color: '#e4572e', pos: 0 }, { cand_id: b, label: 'B', color: '#2a9d8f', pos: 1 }];
 const choice = (a, b, chosen, t) => ({ set_index: 0, shown: shown(a, b), chosen, t_shown: t, t_confirm: t + 3000, decision_ms: 1500,
   play_events: [{ cand_id: chosen, t_start: t + 500, t_end: t + 2000, full: true }], view_changes: 1, hidden_ms: 0 });
-const good = () => ({
+// 문항별 시간(item_times, q_times): 응답에 이미 있는 시각으로 만든다
+const span = (item, t_start, t_end) => ({ item, t_start, t_end, ms: t_end - t_start });
+const withTimes = (p) => ({ ...p,
+  item_times: [span('intro', p.timestamps.start - 500, p.timestamps.start), span('practice', p.practice.t_shown, p.practice.t_confirm),
+    ...p.segments.flatMap((s, i) => [span(`goal_${i + 1}`, s.t_goal_shown, s.t_goal_commit), span(`route_${i + 1}`, s.t_shown, s.t_confirm)]),
+    span('survey', p.timestamps.survey_shown, p.timestamps.survey_submit), ...(p.practice.check ? [span('check', p.practice.check.t_shown, p.practice.check.t_answer)] : [])],
+  q_times: { nickname: { t_first: p.timestamps.start - 400, t_last: p.timestamps.start - 300, ms: 200 }, clarity: { t_first: p.timestamps.survey_shown + 100, t_last: p.timestamps.survey_shown + 900, ms: 900 } },
+});
+const good = () => withTimes({
   submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', nickname: '로봇좋아', age_range: '19~29세', robot_exp: '조금', consent: true,
   condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.7', data_version: 'mock-1', data_hash: 'h-mock', is_test: true, is_pilot: false, src: 'class',
   viewport: { w: 390, h: 844, dpr: 3 }, order: ['G1', 'G2'],
