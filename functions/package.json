@@ -1,0 +1,13 @@
+{
+  "name": "legible-path-game-functions",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "build": "node copy_shared.mjs"
+  },
+  "dependencies": {
+    "firebase-functions": "7.4.0"
+  }
+}
