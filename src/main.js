@@ -12,7 +12,8 @@ import { createItemTimer } from '../lib/item_times.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
 const qs = new URLSearchParams(location.search);
-const DRY_RUN = qs.has('dryrun');               // 저장하지 않고 화면만 시험
+// 저장하지 않고 화면만 시험. 브랜치·PR 미리보기 빌드(VITE_DRY_RUN=1, firebase-deploy.yml)는 늘 이 모드: 미리보기의 /api 는 main 의 실제 저장 서버로 가기 때문
+const DRY_RUN = qs.has('dryrun') || import.meta.env.VITE_DRY_RUN === '1';
 const SRC_RAW = (qs.get('src') || '').toLowerCase(), SRC = SRC_RAW === '' ? '' : SOURCES.includes(SRC_RAW) ? SRC_RAW : 'other';   // 모집 경로(?src=class 등, config.SOURCES 만). 예비시험은 ?src=pilot
 const COLORS = ['#e4572e', '#2a9d8f', '#3a6ea5', '#9b5de5', '#f4a261'];   // 카드는 최대 5장(config.CARDS)
 const LABELS = ['A', 'B', 'C', 'D', 'E'];
