@@ -2,7 +2,7 @@
 
 화면은 **Firebase Hosting**, 응답 저장은 **Cloud Functions(2세대)** 가 맡습니다. Hosting 이 `/api/start`, `/api/submit` 요청을 함수 `apiStart`, `apiSubmit`(서울 리전 `asia-northeast3`)으로 넘기고, 함수는 기존 `api/` 코드 그대로 응답을 검사한 뒤 Google 스프레드시트에 한 행씩 붙입니다. 함수는 **자기 실행 서비스 계정**으로 시트에 쓰므로 시트 키(JSON)는 필요 없습니다. 시트를 그 계정 이메일에 공유만 하면 됩니다.
 
-main 에 push 하면 GitHub Actions(`.github/workflows/firebase-deploy.yml`)가 테스트, 빌드 후 Hosting 과 Functions 를 같이 배포합니다. PR 에는 화면 미리보기 주소가 달립니다.
+main 에 push 하면 GitHub Actions(`.github/workflows/firebase-deploy.yml`)가 테스트, 빌드 후 Hosting 과 Functions 를 같이 배포합니다. main 이 아닌 브랜치에 push 하면 그 브랜치 이름의 미리보기 주소(30일, 실행 요약에 표시)에 화면만 올라가고, 저장하지 않는 시험 모드로 빌드됩니다. PR 에는 화면 미리보기 주소가 달립니다.
 
 > Cloud Functions 는 **Blaze(종량제) 요금제**에서만 배포됩니다. 이 정도 사용량(참가자 수백 명)은 무료 사용량 안이라 보통 0원이지만, 카드 등록이 필요합니다. 예산 알림(예: 1,000원)을 걸어 두세요.
 
