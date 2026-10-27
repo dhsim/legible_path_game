@@ -43,14 +43,22 @@ function practiceCheck() {
   return { fastest: 'A', fastest_ok: isBest(0, 'time_s', -1), least_motion: 'C', least_motion_ok: isBest(2, 'motion_cm', -1),
     farthest: 'B', farthest_ok: isBest(1, 'clearance_cm', 1), t_shown: T + 31000, t_answer: T + 35000 };
 }
+// 문항별 시간(item_times, q_times): 응답에 이미 있는 시각으로 만든다
+const span = (item, t_start, t_end) => ({ item, t_start, t_end, ms: t_end - t_start });
+const withTimes = (p) => ({ ...p,
+  item_times: [span('intro', p.timestamps.start - 500, p.timestamps.start), span('practice', p.practice.t_shown, p.practice.t_confirm),
+    ...p.segments.flatMap((s, i) => [span(`goal_${i + 1}`, s.t_goal_shown, s.t_goal_commit), span(`route_${i + 1}`, s.t_shown, s.t_confirm)]),
+    span('survey', p.timestamps.survey_shown, p.timestamps.survey_submit), ...(p.practice.check ? [span('check', p.practice.check.t_shown, p.practice.check.t_answer)] : [])],
+  q_times: { nickname: { t_first: p.timestamps.start - 400, t_last: p.timestamps.start - 300, ms: 200 }, clarity: { t_first: p.timestamps.survey_shown + 100, t_last: p.timestamps.survey_shown + 900, ms: 900 } },
+});
 function validSubmission() {
   const order = data.goals.map((g) => g.id);
-  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '19~29세', robot_exp: '조금', consent: true, condition: 'numbers_shown', lang: 'en',
+  return withTimes({ submission_id: 'sub-db', browser_id: 'br', session_id: 'se', nickname: 'n', age_range: '19~29세', robot_exp: '조금', consent: true, condition: 'numbers_shown', lang: 'en',
     study_version: 'test', data_version: data.version, data_hash: data.hash, is_test: true, is_pilot: false, src: '', viewport: { w: 390, h: 844, dpr: 3 }, order,
     practice: { phase: 'practice', ...choice(data.practice, T - 9000), check: practiceCheck() },
     segments: order.map((to, i) => { const from = i ? order[i - 1] : 'start'; return { index: i, from, to, t_goal_shown: T + i * 4000 - 900, t_goal_commit: T + i * 4000 - 200, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [{ to, t: T + i * 4000 - 300 }], ...choice(data.segments[`${from}>${to}`], T + i * 4000) }; }),
     survey: { path_reason: '이동 시간', order_reason: '가까운 순서', look_at: '주로 숫자', clarity: 4, security: 5, frustration: null, free_text: '' },
-    timestamps: { start: T - 10000, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 };
+    timestamps: { start: T - 10000, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 });
 }
 const SHEET_ENV = { GOOGLE_SHEET_ID: 'sheet', GOOGLE_SA_EMAIL: 'sa@example.iam.gserviceaccount.com', GOOGLE_SA_KEY: 'fake' };
 async function withStore(store, fn) {
@@ -125,4 +133,27 @@ test('시트 행: 45,000자 경계에 이모지가 걸려도 반으로 자르지
   assert.deepEqual(JSON.parse(p1 + p2), doc);
   doc.survey.free_text = 'x'.repeat(95_000);
   assert.equal(submissionRow(doc, 'h', 'now'), null);
+});
+
+// Firebase Cloud Functions(Cloud Run 위): 키 없이 메타데이터 서버 토큰으로 시트에 붙인다. fetch 를 가짜로 바꿔 요청 내용만 확인.
+test('Cloud Functions: 키가 없으면 실행 서비스 계정 토큰으로 시트에 행 추가, 문항별 시간 열도 채움', async () => {
+  const realFetch = globalThis.fetch, calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    if (String(url).startsWith('http://metadata.google.internal/')) return { ok: true, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
+    return { ok: true, json: async () => ({}) };
+  };
+  Object.assign(process.env, { K_SERVICE: 'apisubmit', GOOGLE_SHEET_ID: 'sheet-1' }); setStoreForTest(null);
+  try {
+    assert.equal(await run(handler, validSubmission()), 200);
+    assert.equal(calls[0].init.headers['Metadata-Flavor'], 'Google');
+    assert.ok(calls[1].url.startsWith('https://sheets.googleapis.com/v4/spreadsheets/sheet-1/values/submissions'), calls[1].url);
+    assert.equal(calls[1].init.headers.authorization, 'Bearer tok');
+    const row = JSON.parse(calls[1].init.body).values[0], H = SHEET_HEADERS.submissions;
+    assert.equal(row.length, H.length);
+    assert.equal(row[H.indexOf('ms_practice')], 3000);
+    assert.equal(row[H.indexOf('ms_q_clarity')], 900);
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.K_SERVICE; delete process.env.GOOGLE_SHEET_ID; setStoreForTest(null);
+  }
 });
