@@ -29,8 +29,17 @@ const taskRec = (id, position, t0) => ({
     { index: 1, from: 'G1', to: 'G2', t_goal_shown: t0 + 3500, t_goal_commit: t0 + 3900, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [{ to: 'G2', t: t0 + 3800 }], ...choice('G1>G2:over', 'G1>G2:direct', 'G1>G2:direct', t0 + 4000) },
   ],
 });
+// 문항별 시간(item_times, q_times): 응답에 이미 있는 시각으로 만든다
+const span = (item, t_start, t_end) => ({ item, t_start, t_end, ms: t_end - t_start });
+const withTimes = (p) => ({ ...p,
+  item_times: [span('intro', p.timestamps.start - 500, p.timestamps.start), span('practice', p.practice.t_shown, p.practice.t_confirm),
+    ...p.tasks.flatMap((k, j) => [span(`task${j + 1}_intro`, k.t_intro_shown, k.t_intro_ack),
+      ...k.segments.flatMap((s, i) => [span(`task${j + 1}_goal_${i + 1}`, s.t_goal_shown, s.t_goal_commit), span(`task${j + 1}_route_${i + 1}`, s.t_shown, s.t_confirm)])]),
+    span('survey', p.timestamps.survey_shown, p.timestamps.survey_submit), ...(p.practice.check ? [span('check', p.practice.check.t_shown, p.practice.check.t_answer)] : [])],
+  q_times: { nickname: { t_first: p.timestamps.start - 400, t_last: p.timestamps.start - 300, ms: 200 }, clarity: { t_first: p.timestamps.survey_shown + 100, t_last: p.timestamps.survey_shown + 900, ms: 900 } },
+});
 // 시트 2행(첫 세션) → AB. 본 실험 응답(is_test false)
-const good = () => ({
+const good = () => withTimes({
   submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', nickname: '로봇좋아', age_range: '19~29세', robot_exp: '조금', consent: true,
   condition: 'numbers_shown', lang: 'ko', study_version: 'proto-0.8', is_test: false, is_pilot: false, src: 'class',
   viewport: { w: 390, h: 844, dpr: 3 },
@@ -166,6 +175,7 @@ test('작업 순서 배정: 서버 행 번호와 순서가 맞아야 하고, 작
 
 test('본 실험 응답은 STUDY_TASKS 만, 시험 응답(is_test)은 등록된 다른 작업도 됨, 모르는 작업은 거부', () => {
   const p = good(); p.assignment.tasks = ['shelf']; p.task_order = ['shelf']; p.tasks = [taskRec('shelf', 0, T)]; p.survey.path_reason = 'clearance_cm';
+  Object.assign(p, withTimes(p));   // 작업이 하나로 줄었으니 문항별 시간도 그 화면들로
   assert.ok(validateSubmission(p, datas).includes('assignment must use the study tasks unless is_test'));
   assert.deepEqual(validateSubmission({ ...p, is_test: true }, datas), []);
   const u = { ...p, is_test: true, task_order: ['nope'], assignment: { ...p.assignment, tasks: ['nope'] } };
