@@ -13,8 +13,8 @@ const DIR = new URL('../public/data/tasks/', import.meta.url);
 const read = (f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8'));
 export const DATAS = Object.fromEntries(read('index.json').tasks.map((t) => [t.id, read(t.file)]));
 
-// 요청 크기 한도(UTF-8 바이트): 시트 두 칸(payload_1, payload_2)에 들어가는 글자 수. 검사를 통과하는 가장 큰 응답(등록된 작업 중 어느 두 작업이든 × 목적지 5곳,
-// 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개, 글자 칸은 JSON 에서 가장 길어지는 글자로, 가장 긴 참가자 정보와 게임 전 척도 문항 13개)가 84,171 바이트(C2,C3)라 그보다 크고,
+// 요청 크기 한도(UTF-8 바이트): 시트 두 칸(payload_1, payload_2)에 들어가는 글자 수. 검사를 통과하는 가장 큰 응답(등록된 작업 중 어느 두 작업이든 × 목적지 5곳, 문항별 시간,
+// 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개, 글자 칸은 JSON 에서 가장 길어지는 글자로, 가장 긴 참가자 정보와 게임 전 척도 문항 13개)가 88,666 바이트(C2,C3)라 그보다 크고,
 // 이보다 큰 응답은 어차피 시트에 다 들어가지 않는다. 측정: test/api.test.js '가장 큰 응답' (node --test test/api.test.js)
 export const MAX_BODY = 2 * CELL_MAX;
 export default async function handler(req, res) {

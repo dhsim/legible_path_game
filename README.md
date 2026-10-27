@@ -43,6 +43,10 @@ npm test                # 자동 검사 전체(기구학, 시간 배분, 경로 
 
 Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `GOOGLE_SHEET_ID`, `GOOGLE_SA_EMAIL`, `GOOGLE_SA_KEY` 를 넣습니다. 화면은 정적 파일로, `api/` 는 서버 함수로 배포됩니다. `api/submit.js` 는 작업 데이터 파일을 실행 중에 읽으므로 `vercel.json` 이 그 폴더를 함수에 넣습니다.
 
+Firebase 로도 배포할 수 있습니다. 화면은 Firebase Hosting, `api/` 는 같은 코드를 감싼 Cloud Functions(`functions/`)가 맡고, Hosting 이 `/api/start`, `/api/submit` 을 함수로 넘깁니다. main 에 push 하면 GitHub Actions(`.github/workflows/firebase-deploy.yml`)가 둘 다 배포하고, PR 에는 화면 미리보기 주소를 답니다. 콘솔 설정, 서비스 계정 역할, 저장소 비밀 값은 [DEPLOY.md](DEPLOY.md) 에 있습니다.
+
+응답에는 문항(화면)별 걸린 시간도 들어갑니다(`item_times`, `q_times`, 시트 열 `ms_*`, `t_*`). 정의는 `lib/item_times.js`.
+
 ## 로봇 모델
 
 두산 M0609 는 두산이 공개한 공식 모델(BSD-3)을 씁니다. 출처, 커밋, 라이선스 원문은 `public/models/m0609/LICENSE.txt` 에 있습니다. 회사 내부 메시와 코드는 넣지 않습니다.

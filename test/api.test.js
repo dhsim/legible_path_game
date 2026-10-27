@@ -6,6 +6,7 @@ import { generateKeyPairSync, createVerify } from 'node:crypto';
 import { SHEET_HEADERS, CELL_MAX, pickSubmission, submissionRow, validateSubmission, validateStart } from '../lib/validate.js';
 import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_USE_FREQ, ATI_PAGE, PTT, PATH_REASONS, ORDER_REASONS, LOOK_AT } from '../lib/config.js';
 import start, { appendedRow, MAX_START_BODY } from '../api/start.js';
+import { itemNames, QUESTIONS } from '../lib/item_times.js';
 
 function call(method, body) {
   const res = { code: 0, json: null, status(c) { this.code = c; return this; }, json(j) { this.json = j; return this; } };
@@ -47,9 +48,19 @@ function taskRec(d, id, position) {
   return { task_id: id, position, data_version: d.version, data_hash: d.hash, t_intro_shown: T - 1500, t_intro_ack: T - 1000, intro_played_full: true, order,
     segments: order.map((to, i) => { const from = i ? order[i - 1] : 'start'; return { index: i, from, to, t_goal_shown: T + i * 4000 - 900, t_goal_commit: T + i * 4000 - 200, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [{ to, t: T + i * 4000 - 300 }], ...choice(d.segments[`${from}>${to}`], T + i * 4000) }; }) };
 }
+// 문항별 시간(item_times, q_times): 응답에 이미 있는 시각으로 만든다
+const span = (item, t_start, t_end) => ({ item, t_start, t_end, ms: t_end - t_start });
+const withTimes = (p) => ({ ...p,
+  item_times: [span('intro', p.timestamps.start - 500, p.timestamps.start), span('ati', p.ati.t_shown, p.ati.t_submit), span('ptt', p.ptt.t_shown, p.ptt.t_submit),
+    span('practice', p.practice.t_shown, p.practice.t_confirm),
+    ...p.tasks.flatMap((k, j) => [span(`task${j + 1}_intro`, k.t_intro_shown, k.t_intro_ack),
+      ...k.segments.flatMap((s, i) => [span(`task${j + 1}_goal_${i + 1}`, s.t_goal_shown, s.t_goal_commit), span(`task${j + 1}_route_${i + 1}`, s.t_shown, s.t_confirm)])]),
+    span('survey', p.timestamps.survey_shown, p.timestamps.survey_submit), ...(p.practice.check ? [span('check', p.practice.check.t_shown, p.practice.check.t_answer)] : [])],
+  q_times: { age_range: { t_first: p.timestamps.start - 400, t_last: p.timestamps.start - 300, ms: 200 }, clarity: { t_first: p.timestamps.survey_shown + 100, t_last: p.timestamps.survey_shown + 900, ms: 900 } },
+});
 // 지금 등록된 작업은 shelf 뿐이라 화면처럼 shelf 한 작업을 시험 응답으로 한다
 function validSubmission() {
-  return { submission_id: 'sub-db', browser_id: 'br', session_id: 'se', age_range: '19~29세', major: '공학', academic_status: '학부 3학년', robot_exp_years: null, robot_use_freq: '전혀 없음',
+  return withTimes({ submission_id: 'sub-db', browser_id: 'br', session_id: 'se', age_range: '19~29세', major: '공학', academic_status: '학부 3학년', robot_exp_years: null, robot_use_freq: '전혀 없음',
     ati: { ati_01: 6, ati_02: 6, ati_03: 1, ati_04: 6, ati_05: 6, attn_01: 3, ati_06: 1, ati_07: 6, ati_08: 1, ati_09: 6, t_shown: T - 9900, t_submit: T - 9600 },
     ptt: { ptt_01: 2, ptt_02: 3, ptt_03: null, t_shown: T - 9590, t_submit: T - 9500 }, consent: true, condition: 'numbers_shown', lang: 'en',
     study_version: 'test', is_test: true, is_pilot: false, src: '', viewport: { w: 390, h: 844, dpr: 3 },
@@ -57,7 +68,7 @@ function validSubmission() {
     practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...choice(data.practice, T - 9000), check: practiceCheck(data) },
     tasks: [taskRec(data, PRACTICE_TASK, 0)],
     survey: { path_reason: 'time_s', order_reason: '가까운 순서', look_at: '주로 숫자', clarity: 4, security: 5, frustration: null, free_text: '' },
-    timestamps: { start: T - 10000, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 };
+    timestamps: { start: T - 10000, survey_shown: T + 20000, survey_submit: T + 30000 }, hidden_ms: 0 });
 }
 const SHEET_ENV = { GOOGLE_SHEET_ID: 'sheet', GOOGLE_SA_EMAIL: 'sa@example.iam.gserviceaccount.com', GOOGLE_SA_KEY: 'fake' };
 async function withStore(store, fn) {
@@ -198,7 +209,10 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감(등�
       tasks: tasks.map(taskRecord),
       survey: { path_reason: longest([...PATH_REASONS, ...tasks.flatMap((id) => DATAS[id].metrics.map((m) => m.key))]), order_reason: longest(ORDER_REASONS), look_at: longest(LOOK_AT),
         clarity: 5, security: 5, frustration: 5, free_text: wide(500) },
-      timestamps: { start: TT - 10, survey_shown: TT, survey_submit: TT + 1 }, hidden_ms: 123456789.123, user_agent: wide(300) };
+      timestamps: { start: TT - 10, survey_shown: TT, survey_submit: TT + 1 }, hidden_ms: 123456789.123, user_agent: wide(300),
+      // 문항별 시간: 모든 화면과 질문, 가장 긴 숫자(ms 는 하루 한도 바로 아래)
+      item_times: itemNames(tasks.map((id) => DATAS[id].goals.length)).map((item) => ({ item, t_start: TT - 86_399_999, t_end: TT, ms: 86_399_999 })),
+      q_times: Object.fromEntries(Object.values(QUESTIONS).flat().map((k) => [k, { t_first: TT - 86_399_999, t_last: TT, ms: 86_399_999 }])) };
   };
   const ids = Object.keys(DATAS);
   assert.ok(STUDY_TASKS.every((id) => ids.includes(id)), 'study tasks must be registered');
@@ -221,4 +235,27 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감(등�
   assert.deepEqual(validateStart(sb), []);
   t.diagnostic(`largest valid start body: ${size(sb)} bytes (limit ${MAX_START_BODY})`);
   assert.ok(size(sb) <= MAX_START_BODY);
+});
+
+// Firebase Cloud Functions(Cloud Run 위): 키 없이 메타데이터 서버 토큰으로 시트에 붙인다. fetch 를 가짜로 바꿔 요청 내용만 확인.
+test('Cloud Functions: 키가 없으면 실행 서비스 계정 토큰으로 시트에 행 추가, 문항별 시간 열도 채움', async () => {
+  const realFetch = globalThis.fetch, calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    if (String(url).startsWith('http://metadata.google.internal/')) return { ok: true, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
+    return { ok: true, json: async () => ({}) };
+  };
+  Object.assign(process.env, { K_SERVICE: 'apisubmit', GOOGLE_SHEET_ID: 'sheet-1' }); setStoreForTest(null);
+  try {
+    assert.equal((await run(handler, validSubmission())).code, 200);
+    assert.equal(calls[0].init.headers['Metadata-Flavor'], 'Google');
+    assert.ok(calls[1].url.startsWith('https://sheets.googleapis.com/v4/spreadsheets/sheet-1/values/submissions'), calls[1].url);
+    assert.equal(calls[1].init.headers.authorization, 'Bearer tok');
+    const row = JSON.parse(calls[1].init.body).values[0], H = SHEET_HEADERS.submissions;
+    assert.equal(row.length, H.length);
+    assert.equal(row[H.indexOf('ms_practice')], 3000);
+    assert.equal(row[H.indexOf('ms_q_clarity')], 900);
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.K_SERVICE; delete process.env.GOOGLE_SHEET_ID; setStoreForTest(null);
+  }
 });
