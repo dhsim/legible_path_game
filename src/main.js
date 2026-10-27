@@ -8,6 +8,7 @@ import { tendency } from '../lib/scoring.js';
 import { TYPE_TEXT } from './result_text.js';
 import { STR, EN_OPTIONS, TYPES } from './i18n.js';
 import { validateSubmission, orderTasks } from '../lib/validate.js';
+import { createItemTimer } from '../lib/item_times.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
 const qs = new URLSearchParams(location.search);
@@ -64,6 +65,12 @@ const fmt = (m, v) => `${v.toFixed(m.decimals)}${unit(m)}`;   // 카드 숫자�
 // 실험 조건은 참가자마다 무작위 배정(config.CONDITIONS 가 하나면 늘 그 조건)
 const S = { submission_id: uid(), session_id: uid(), browser_id: browserId(), condition: randomOf(CONDITIONS), lang, src: SRC, is_pilot: SRC === 'pilot', tasks: [], timestamps: {}, hidden_ms: 0 };
 const SHOW_NUMBERS = S.condition !== 'numbers_hidden';
+// 문항(화면)별 걸린 시간과 질문별 답한 시각(lib/item_times.js). 입력이 바뀔 때마다 그 질문의 마지막 답 시각을 고친다.
+const timer = createItemTimer(now);
+const Q_OF = { nick: 'nickname', age: 'age_range', exp: 'robot_exp', consent: 'consent', free: 'free_text' };
+const onAnswer = (ev) => { const el = ev.target, q = Q_OF[el.id] || (el.type === 'radio' ? el.name.replace(/^ck_/, '') : null); if (q) timer.answer(q); };
+panel.addEventListener('input', onAnswer);
+panel.addEventListener('change', (ev) => { if (ev.target.type === 'radio' || ev.target.type === 'checkbox' || ev.target.tagName === 'SELECT') onAnswer(ev); });
 let frozen = null;   // 처음 제출한 내용. 재시도 때 그대로 다시 보낸다
 let hiddenAt = null;
 document.addEventListener('visibilitychange', () => {
@@ -126,6 +133,7 @@ async function registerStart(body) {
 let assignP = Promise.resolve(null);
 
 function intro() {
+  timer.start('intro');
   const keep = ['nick', 'age', 'exp'].map((id) => $(id)?.value ?? ''), agreed = $('consent')?.checked ?? false;   // 언어를 바꿔 다시 그릴 때 입력을 남긴다
   panel.innerHTML = `
     <div class="lang">${LANGS.map((l) => `<button data-l="${l}" class="${l === lang ? 'on' : ''}">${l === 'ko' ? '한국어' : 'English'}</button>`).join('')}</div>
@@ -149,6 +157,7 @@ function intro() {
     Object.assign(S, { nickname: nick, age_range: $('age').value, robot_exp: $('exp').value, consent: true,
       viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 } });
     S.timestamps.start = now();
+    timer.end('intro', S.timestamps.start);
     if (!DRY_RUN) assignP = registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, lang: S.lang, study_version: STUDY_VERSION, data_version: PR.version, tasks: TASK_IDS, is_test: IS_TEST, is_pilot: S.is_pilot, src: S.src, t_start: S.timestamps.start }));
     practice();
   };
@@ -160,7 +169,7 @@ const cardHtml = (s, c, metrics, extra = '') => `<div class="card${extra}" data-
 const cardNote = (data) => [...data.metrics.map((m) => txt(m).note).filter(Boolean), ...(data.common_cm === 0 ? [] : [L.commonNote(data.common_cm)])].map(esc).join(' ');
 
 // 후보 카드 화면. 구간의 카드 묶음(버전) 중 하나를 무작위로 고르고, 이름(A/B/C), 색, 위치도 참가자마다 섞는다.
-function choose({ title, sub, data, entry, from }, done) {
+function choose({ item, title, sub, data, entry, from }, done) {
   view.stop(); view.setPose(from);
   const set_index = Math.floor(Math.random() * entry.sets.length);
   const cands = entry.sets[set_index].map((id) => cardOf(entry, id));
@@ -171,6 +180,7 @@ function choose({ title, sub, data, entry, from }, done) {
   panel.innerHTML = `<h2>${title}</h2><p class="muted">${sub}</p>` + shown.map((s, k) => cardHtml(s, cands[perm[k]], data.metrics)).join('') +
     `<p class="muted" id="hint">${L.cardHint}</p>${SHOW_NUMBERS ? `<p class="note">${cardNote(data)}</p>` : ''}<p id="err" class="error"></p><button class="primary" id="ok" disabled>${L.confirm}</button>`;
   const t_shown = now(), hidden0 = S.hidden_ms, full = {}, play_events = [];   // play_events: 카드를 눌러 재생한 순서, 시각, 끝까지 봤는지
+  timer.start(item, t_shown);
   viewChanges = 0;
   let chosen = null;
   const stopPlay = (t) => { const last = play_events[play_events.length - 1]; if (last && last.t_end == null) last.t_end = t; };
@@ -195,6 +205,7 @@ function choose({ title, sub, data, entry, from }, done) {
   $('ok').onclick = () => {
     const t_confirm = now();
     stopPlay(t_confirm); view.stop();
+    timer.end(item, t_confirm);
     const playing_ms = play_events.reduce((a, e) => a + (e.t_end - e.t_start), 0);
     // 고르는 데 걸린 시간에서 경로 재생 시간은 뺀다(GUIDELINES 4절)
     done({ set_index, shown, chosen, t_shown, t_confirm, decision_ms: Math.max(0, t_confirm - t_shown - playing_ms), play_events, played_full: !!full[chosen],
@@ -204,7 +215,7 @@ function choose({ title, sub, data, entry, from }, done) {
 
 function practice() {
   showScene(PR);
-  choose({ title: L.practiceTitle, sub: L.practiceSub, data: PR, entry: PR.practice, from: PR.practice.from.q }, (r) => {
+  choose({ item: 'practice', title: L.practiceTitle, sub: L.practiceSub, data: PR, entry: PR.practice, from: PR.practice.from.q }, (r) => {
     S.practice = { task_id: PRACTICE_TASK, data_version: PR.version, data_hash: PR.hash, phase: 'practice', ...r };   // 연습은 결과 점수에 넣지 않지만 표시 배정과 시간은 남긴다
     assign();
   });
@@ -236,10 +247,11 @@ function taskIntro() {
   panel.innerHTML = `<h2>${L.taskTitle(rec.position + 1, S.task_order.length, esc(data.name[lang]))}</h2><p>${esc(data.intro[lang])}</p>
     <p class="muted">${L.introHint}</p><button class="primary" id="go">${L.introGo}</button>`;
   rec.t_intro_shown = now(); rec.intro_played_full = false;
+  timer.start(`task${rec.position + 1}_intro`, rec.t_intro_shown);
   const demo = data.demo && { id: 'demo', q: data.demo.q };
   const loop = () => { v.setPose(demo.q[0]); v.play(demo, () => { rec.intro_played_full = true; loop(); }); };
   if (demo) loop();
-  $('go').onclick = () => { rec.t_intro_ack = now(); v.stop(); pickGoal(0); };
+  $('go').onclick = () => { rec.t_intro_ack = now(); timer.end(`task${rec.position + 1}_intro`, rec.t_intro_ack); v.stop(); pickGoal(0); };
 }
 
 // 다음 목적지 정하기: 위 화면에서 아직 안 들른 목적지를 누르고 "이 목적지로 가기"로 확정하면 그 구간의 카드가 나온다.
@@ -254,6 +266,7 @@ function pickGoal(i) {
     <p class="muted">${L.goalHelp}</p><p id="picked"></p><p id="err" class="error"></p>
     <button class="primary" id="go" disabled>${L.goalGo}</button>`;
   const t_goal_shown = now(), hidden0 = S.hidden_ms, goal_events = [];
+  timer.start(`task${rec.position + 1}_goal_${i + 1}`, t_goal_shown);
   viewChanges = 0;
   goalTap = (id) => {
     if (rec.order.includes(id)) { $('err').textContent = L.errVisited; return; }
@@ -269,14 +282,16 @@ function pickGoal(i) {
     const to = goal_events.at(-1)?.to;
     if (!to) return;
     goalTap = null;
-    segment(i, to, { t_goal_shown, t_goal_commit: now(), goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
+    const t_goal_commit = now();
+    timer.end(`task${rec.position + 1}_goal_${i + 1}`, t_goal_commit);
+    segment(i, to, { t_goal_shown, t_goal_commit, goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
   };
 }
 
 function segment(i, to, goalPick) {
   const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
   const entry = data.segments[`${from}>${to}`];
-  choose({ title: L.segTitle(i + 1, data.goals.length, esc(goalName(data, from)), esc(goalName(data, to))), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from) }, (r, cands) => {
+  choose({ item: `task${rec.position + 1}_route_${i + 1}`, title: L.segTitle(i + 1, data.goals.length, esc(goalName(data, from)), esc(goalName(data, to))), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from) }, (r, cands) => {
     rec.order.push(to);
     rec.segments.push({ index: i, from, to, ...goalPick, ...r });
     const c = cands.find((x) => x.id === r.chosen);
@@ -293,6 +308,7 @@ const seenMetrics = () => [...new Map(S.task_order.flatMap((id) => DATA[id].metr
 
 function survey() {
   S.timestamps.survey_shown = now();
+  timer.start('survey', S.timestamps.survey_shown);
   view.showCandidates([]);
   const reasons = seenMetrics(), byKey = Object.fromEntries(reasons.map((m) => [m.key, m]));
   panel.innerHTML = `<h2>${L.surveyTitle}</h2>
@@ -313,10 +329,11 @@ function survey() {
     };
     const t = now();
     // 설문 화면에서 응답 전체를 검사한다(아직 풀지 않은 확인 문제만 빼고). 확인 문제 화면으로 넘어간 뒤에는 설문으로 돌아갈 수 없기 때문
-    const errors = validateSubmission(payloadOf({ ...S, survey: sv, timestamps: { ...S.timestamps, survey_submit: t } }), DATA).filter((m) => m !== 'practice check invalid');
+    const errors = validateSubmission(payloadOf({ ...S, survey: sv, timestamps: { ...S.timestamps, survey_submit: t } }, { survey: t }), DATA).filter((m) => m !== 'practice check invalid');
     if (errors.length) { $('err').textContent = L.errSurvey; console.warn('validation', errors); return; }
     S.survey = sv;
     S.timestamps.survey_submit = t;
+    timer.end('survey', t);
     if (SHOW_NUMBERS) check(); else finish();
   };
 }
@@ -336,17 +353,19 @@ function check() {
     ${PR.metrics.map((m) => `<label>${esc(txt(m).ask)}</label>${ask(`ck_${m.key}`)}`).join('')}
     <p id="err" class="error"></p><button class="primary" id="ok">${L.submit}</button>`;
   const t_shown = now();
+  timer.start('check', t_shown);
   $('ok').onclick = () => {
     if (frozen) return submit();
     const ans = Object.fromEntries(PR.metrics.map((m) => [m.key, picked(`ck_${m.key}`)]));
     if (Object.values(ans).includes(undefined)) { $('err').textContent = L.errCheck; return; }
     S.practice.check = { ...ans, ...Object.fromEntries(PR.metrics.map((m) => [`${m.key}_ok`, bestLabels(m).includes(ans[m.key])])), t_shown, t_answer: now() };
+    timer.end('check', S.practice.check.t_answer);
     finish();
   };
 }
 
 // 응답을 묶어 검사하고 고정한 뒤 보낸다(설문 또는 확인 문제의 제출 버튼)
-const payloadOf = (s) => ({ ...s, study_version: STUDY_VERSION, is_test: IS_TEST, user_agent: navigator.userAgent.slice(0, 300) });
+const payloadOf = (s, ended) => ({ ...s, ...timer.snapshot(ended), study_version: STUDY_VERSION, is_test: IS_TEST, user_agent: navigator.userAgent.slice(0, 300) });
 function finish() {
   const payload = payloadOf(S);
   const errors = validateSubmission(payload, DATA);
