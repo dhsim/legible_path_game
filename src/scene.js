@@ -203,6 +203,7 @@ export function createScene(container, data, opts = {}) {
 
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
+    if (!w || !h) return;   // 숨긴 동안(첫 화면, src/main.js)은 크기가 0이라 건너뛴다. 다시 보이면 ResizeObserver 가 다시 부른다
     renderer.setSize(w, h); camera.aspect = w / h;
     camera.zoom = Math.min(1, camera.aspect / 1.5);   // 휴대폰 세로처럼 좁은 화면에서는 시야를 넓혀 양옆 목적지가 잘리지 않게
     camera.updateProjectionMatrix();
