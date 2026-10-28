@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { taskOrderForRow, STUDY_TASKS } from '../lib/config.js';
+import { taskOrderForRow, STUDY_TASKS, ATI, ATTN, ATI_PAGE } from '../lib/config.js';
 
 // 작업 순서 배정(시트 행 번호 → AB/BA): 4명씩 ABBA, BAAB 를 번갈아 씀(owner 결정 2026-10-21)
 test('첫 세션(2행)부터 ABBA BAAB ABBA … 순서', () => {
@@ -18,3 +18,8 @@ test('행 번호가 아니면 배정하지 않음(화면이 무작위로 대신�
 });
 
 test('본 실험 작업은 2개(owner 결정 2026-10-21)', () => assert.equal(STUDY_TASKS.length, 2));
+
+test('지시 응답 문항은 ATI 5번과 6번 사이에 한 번, 답은 6점 안의 값', () => {
+  assert.deepEqual(ATI_PAGE, ['ati_01', 'ati_02', 'ati_03', 'ati_04', 'ati_05', 'attn_01', 'ati_06', 'ati_07', 'ati_08', 'ati_09']);
+  assert.ok(Number.isInteger(ATTN.answer) && ATTN.answer >= 1 && ATTN.answer <= ATI.points);
+});

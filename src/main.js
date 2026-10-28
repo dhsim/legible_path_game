@@ -1,13 +1,13 @@
-// 게임 진행: 시작(동의) → 연습 1구간(모든 작업이 shelf 의 연습을 함께 씀) → 작업 순서 배정 →
+// 게임 진행: 시작(참가자 정보, 동의) → 게임 전 척도 두 화면(ATI + 지시 응답 문항, 자동화 신뢰 성향) → 연습 1구간(모든 작업이 shelf 의 연습을 함께 씀) → 작업 순서 배정 →
 //   작업마다 [소개(장면 + 소개 애니메이션 + 글) → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택) × 목적지 5곳] →
 //   설문 → 확인 문제(숫자를 보여 준 조건만, 연습 카드) → 제출 → 성향 결과(작업들을 합쳐 지표 key 마다)
 import { createScene } from './scene.js';
-import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, ROBOT_EXP, PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS,
-  STUDY_TASKS, MAX_TASKS, PRACTICE_TASK, START_WAIT_MS } from '../lib/config.js';
+import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_YEARS_MAX, ROBOT_USE_FREQ, ATI_PAGE, PTT,
+  PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS, STUDY_TASKS, MAX_TASKS, PRACTICE_TASK, START_WAIT_MS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
 import { TYPE_TEXT } from './result_text.js';
 import { STR, EN_OPTIONS, TYPES } from './i18n.js';
-import { validateSubmission, orderTasks } from '../lib/validate.js';
+import { validateSubmission, orderTasks, isYears } from '../lib/validate.js';
 import { createItemTimer } from '../lib/item_times.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
@@ -68,7 +68,7 @@ const S = { submission_id: uid(), session_id: uid(), browser_id: browserId(), co
 const SHOW_NUMBERS = S.condition !== 'numbers_hidden';
 // 문항(화면)별 걸린 시간과 질문별 답한 시각(lib/item_times.js). 입력이 바뀔 때마다 그 질문의 마지막 답 시각을 고친다.
 const timer = createItemTimer(now);
-const Q_OF = { nick: 'nickname', age: 'age_range', exp: 'robot_exp', consent: 'consent', free: 'free_text' };
+const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', years: 'robot_exp_years', years_na: 'robot_exp_years', freq: 'robot_use_freq', consent: 'consent', free: 'free_text' };
 const onAnswer = (ev) => { const el = ev.target, q = Q_OF[el.id] || (el.type === 'radio' ? el.name.replace(/^ck_/, '') : null); if (q) timer.answer(q); };
 panel.addEventListener('input', onAnswer);
 panel.addEventListener('change', (ev) => { if (ev.target.type === 'radio' || ev.target.type === 'checkbox' || ev.target.tagName === 'SELECT') onAnswer(ev); });
@@ -133,34 +133,63 @@ async function registerStart(body) {
 }
 let assignP = Promise.resolve(null);
 
+const PROFILE = ['age', 'major', 'academic', 'years', 'freq'], CHECKS = ['years_na', 'consent'];
 function intro() {
   timer.start('intro');
-  const keep = ['nick', 'age', 'exp'].map((id) => $(id)?.value ?? ''), agreed = $('consent')?.checked ?? false;   // 언어를 바꿔 다시 그릴 때 입력을 남긴다
+  const keep = PROFILE.map((id) => $(id)?.value ?? ''), checked = CHECKS.map((id) => $(id)?.checked ?? false);   // 언어를 바꿔 다시 그릴 때 입력을 남긴다
   panel.innerHTML = `
     <div class="lang">${LANGS.map((l) => `<button data-l="${l}" class="${l === lang ? 'on' : ''}">${l === 'ko' ? '한국어' : 'English'}</button>`).join('')}</div>
     <h1>${L.title}</h1>
     <p>${L.intro(TASK_IDS.length, DATA[TASK_IDS[0]].goals.length, EST_MINUTES)}</p>
     <p class="note">${L.note}${IS_TEST ? L.testMode : ''}</p>
-    <label for="nick">${L.nick}</label><input id="nick" type="text" maxlength="20" autocomplete="off">
     <label for="age">${L.age}</label><select id="age">${options(AGE_RANGES)}</select>
-    <label for="exp">${L.exp}</label><select id="exp">${options(ROBOT_EXP)}</select>
+    <label for="major">${L.major}</label><select id="major">${options(MAJORS)}</select>
+    <label for="academic">${L.academic}</label><select id="academic">${options(ACADEMIC_STATUS)}</select>
+    <label for="years">${L.years}</label><div class="years"><input id="years" type="number" inputmode="numeric" min="0" max="${ROBOT_YEARS_MAX}" step="1"><span>${L.yearsUnit}</span></div>
+    <label class="choice"><input type="checkbox" id="years_na"> ${L.na}</label>
+    <label for="freq">${L.freq}</label><select id="freq">${options(ROBOT_USE_FREQ)}</select>
     <label class="choice"><input type="checkbox" id="consent"> ${L.consent}</label>
     <p id="err" class="error"></p>
     <button class="primary" id="go">${L.start}</button>`;
-  ['nick', 'age', 'exp'].forEach((id, k) => { $(id).value = keep[k]; });
-  $('consent').checked = agreed;
+  PROFILE.forEach((id, k) => { $(id).value = keep[k]; });
+  CHECKS.forEach((id, k) => { $(id).checked = checked[k]; });
+  const yearsNa = () => { $('years').disabled = $('years_na').checked; };   // 답하지 않음이면 숫자 칸을 막는다(둘 다 적힌 응답이 생기지 않게)
+  $('years_na').onchange = yearsNa; yearsNa();
   panel.querySelectorAll('.lang button').forEach((b) => { b.onclick = () => { setLang(b.dataset.l); intro(); }; });
   $('go').onclick = () => {
-    const nick = $('nick').value.trim();
-    if (!nick || nick.length > 20) { $('err').textContent = L.errNick; return; }
-    if (!$('age').value || !$('exp').value) { $('err').textContent = L.errProfile; return; }
+    const years = $('years_na').checked ? null : $('years').valueAsNumber;   // 빈칸이나 숫자가 아닌 글은 NaN
+    if (['age', 'major', 'academic', 'freq'].some((id) => !$(id).value)) { $('err').textContent = L.errProfile; return; }
+    if (!isYears(years)) { $('err').textContent = L.errYears(ROBOT_YEARS_MAX); return; }
     if (!$('consent').checked) { $('err').textContent = L.errConsent; return; }
-    Object.assign(S, { nickname: nick, age_range: $('age').value, robot_exp: $('exp').value, consent: true,
+    Object.assign(S, { age_range: $('age').value, major: $('major').value, academic_status: $('academic').value, robot_exp_years: years, robot_use_freq: $('freq').value, consent: true,
       viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 } });
     S.timestamps.start = now();
     timer.end('intro', S.timestamps.start);
     if (!DRY_RUN) assignP = registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, lang: S.lang, study_version: STUDY_VERSION, data_version: PR.version, tasks: TASK_IDS, is_test: IS_TEST, is_pilot: S.is_pilot, src: S.src, t_start: S.timestamps.start }));
-    practice();
+    scalePage(0);
+  };
+}
+
+// 게임 전 척도: 척도마다 한 화면(공식 설문지가 척도마다 안내 하나와 응답 단계 머리글 하나로 문항을 묶어 보여 줌, lib/config.js 의 ATI·PTT 출처).
+// 응답 단계마다 이름을 붙여 보여 준다(공식 설문지처럼, 그리고 지시 응답 문항이 단계 이름으로 답을 정하므로). 답하지 않음도 고를 수 있고 화면을 막지 않는다.
+const SCALE_PAGES = [{ id: 'ati', keys: ATI_PAGE, intro: 'atiIntro' }, { id: 'ptt', keys: PTT.items.map((x) => x.key), intro: 'pttIntro' }];
+// 화면 읽기 도구가 선택지마다 어느 문항인지 읽도록 질문 글을 라디오 묶음의 이름으로 잇는다
+const scaleItem = (name, q, sc) => `<label id="q_${name}">${esc(q)}</label><div class="likert labeled" role="radiogroup" aria-labelledby="q_${name}" style="--n:${sc.labels.length}">${sc.labels.map((l, i) =>
+  `<label><input type="radio" name="${name}" value="${i + 1}"><span>${esc(l)}</span></label>`).join('')}<label class="na"><input type="radio" name="${name}" value="na"><span>${esc(sc.na)}</span></label></div>`;
+function scalePage(k) {
+  const pg = SCALE_PAGES[k], sc = L.scales[pg.id];
+  panel.innerHTML = `<h2>${L.scaleTitle(k + 1, SCALE_PAGES.length)}</h2><p class="muted">${esc(L[pg.intro])}</p>
+    ${pg.keys.map((key) => scaleItem(key, L.items[key], sc)).join('')}
+    <p id="err" class="error"></p><button class="primary" id="ok">${L.next}</button>`;
+  window.scrollTo(0, 0);   // 앞 화면에서 내려 둔 위치로 열리면 안내와 첫 문항을 지나친다
+  const t_shown = now();
+  timer.start(pg.id, t_shown);
+  $('ok').onclick = () => {
+    const ans = Object.fromEntries(pg.keys.map((key) => [key, likertValue(key)]));
+    if (Object.values(ans).includes(undefined)) { $('err').textContent = L.errScale(sc.na); return; }
+    S[pg.id] = { ...ans, t_shown, t_submit: now() };
+    timer.end(pg.id, S[pg.id].t_submit);
+    if (k + 1 < SCALE_PAGES.length) scalePage(k + 1); else practice();
   };
 }
 

@@ -67,5 +67,5 @@ JSON 은 1:1 로만 보내고, 등록이 끝나면 양쪽 모두 파일과 메�
 
 ## 시간 측정 열
 
-화면마다 `ms_<화면>`(걸린 ms), `t_<화면>_start`, `t_<화면>_end`(epoch ms) 세 열이 있습니다. 화면은 `intro`(시작 화면), `practice`(연습), `task1_intro`, `task2_intro`(작업 소개), `task1_goal_1`~`task2_goal_5`(목적지 정하기), `task1_route_1`~`task2_route_5`(구간 경로 고르기), `survey`(설문), `check`(확인 문제, 숫자 보이는 조건만) 입니다. `task1`, `task2` 는 작업을 한 순서이고, 어떤 작업인지는 `task_order` 열에 있습니다.
-질문마다 `ms_q_<질문>`(화면이 열린 뒤 마지막 답까지 ms), `t_q_<질문>_first`, `t_q_<질문>_last` 가 있습니다. 질문은 `nickname, age_range, robot_exp, consent, path_reason, order_reason, look_at, clarity, security, frustration, free_text, time_s, motion_cm, clearance_cm` 입니다(마지막 세 개는 확인 문제의 연습 카드 지표). 탭을 가린 시간은 빼지 않았고 `hidden_ms` 열로 따로 봅니다.
+화면마다 `ms_<화면>`(걸린 ms), `t_<화면>_start`, `t_<화면>_end`(epoch ms) 세 열이 있습니다. 화면은 `intro`(시작 화면), `ati`, `ptt`(게임 전 척도), `practice`(연습), `task1_intro`, `task2_intro`(작업 소개), `task1_goal_1`~`task2_goal_5`(목적지 정하기), `task1_route_1`~`task2_route_5`(구간 경로 고르기), `survey`(설문), `check`(확인 문제, 숫자 보이는 조건만) 입니다. `task1`, `task2` 는 작업을 한 순서이고, 어떤 작업인지는 `task_order` 열에 있습니다.
+질문마다 `ms_q_<질문>`(화면이 열린 뒤 마지막 답까지 ms), `t_q_<질문>_first`, `t_q_<질문>_last` 가 있습니다. 질문은 `age_range, major, academic_status, robot_exp_years, robot_use_freq, consent`, 척도 문항(`ati_01`~`ati_09`, `attn_01`, `ptt_01`~`ptt_03`), `path_reason, order_reason, look_at, clarity, security, frustration, free_text, time_s, motion_cm, clearance_cm` 입니다(마지막 세 개는 확인 문제의 연습 카드 지표). 탭을 가린 시간은 빼지 않았고 `hidden_ms` 열로 따로 봅니다.

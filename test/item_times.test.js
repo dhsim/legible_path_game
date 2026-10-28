@@ -27,7 +27,7 @@ test('기록기: 질문마다 처음 답, 마지막 답, 화면이 열린 뒤 �
 
 const full = (goals) => ({
   item_times: itemNames(goals).map((item, k) => ({ item, t_start: T + k * 1000, t_end: T + k * 1000 + 900, ms: 900 })),
-  q_times: { nickname: { t_first: T + 10, t_last: T + 20, ms: 20 } },
+  q_times: { age_range: { t_first: T + 10, t_last: T + 20, ms: 20 } },
 });
 
 test('검사: 정상, 확인 문제는 없어도 됨', () => {
@@ -46,16 +46,16 @@ test('검사: 빠진 화면, 모르는 이름, 중복, 거꾸로 된 시각, 틀
     (p) => { p.item_times[0].ms = 1; },
     (p) => { delete p.item_times; },
     (p) => { p.q_times = { phone: { t_first: T, t_last: T, ms: 0 } }; },
-    (p) => { p.q_times.nickname.t_last = T; },
+    (p) => { p.q_times.age_range.t_last = T; },
   ];
   for (const f of cases) { const p = full([2, 3]); f(p); assert.ok(check(p, [2, 3]).length > 0, f.toString()); }
 });
 
 test('저장 문서에는 정해진 필드만', () => {
-  const p = full([1]); p.item_times[0].extra = 'x'; p.q_times.nickname.extra = 'x';
+  const p = full([1]); p.item_times[0].extra = 'x'; p.q_times.age_range.extra = 'x';
   const d = pickItemTimes(p);
   assert.equal(d.item_times[0].extra, undefined);
-  assert.equal(d.q_times.nickname.extra, undefined);
+  assert.equal(d.q_times.age_range.extra, undefined);
 });
 
 test('시트 열: 화면마다 ms, 시작, 끝. 질문마다 ms, 처음, 마지막. 없는 값은 빈 칸', () => {
