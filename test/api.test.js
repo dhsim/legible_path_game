@@ -191,7 +191,7 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', (t
       return { index: i, from, to, t_goal_shown: TT, t_goal_commit: TT + 1, goal_view_changes: 10000, goal_hidden_ms: 123456789.123,
         goal_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : left[k % left.length], t: TT + 0.5 })), ...big(data.segments[`${from}>${to}`]) };
     }) });
-  // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 숫자 글(98.5), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
+  // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 정수(99), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
   const longest = (xs) => xs.reduce((a, b) => (Buffer.byteLength(b) > Buffer.byteLength(a) ? b : a));
   const scale = (keys, t) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: t + 0.123, t_submit: t + 1.123 });
   const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
