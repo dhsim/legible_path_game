@@ -41,7 +41,7 @@ const withTimes = (p) => ({ ...p,
 });
 // 시트 2행(첫 세션) → AB. 본 실험 응답(is_test false)
 const good = () => withTimes({
-  submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', age_range: '19~29세', major: '공학', academic_status: '석사과정', robot_exp_years: 1.5, robot_use_freq: '한 달에 여러 번', consent: true,
+  submission_id: 'sub-1', browser_id: 'br-1', session_id: 'se-1', age_range: '19~29세', major: '공학', academic_status: '석사과정', robot_exp_years: 2, robot_use_freq: '한 달에 여러 번', consent: true,
   // 게임 전 척도(시작 T-10000 뒤, 연습 T-9000 전). 지시 응답 문항은 2(대체로 그렇지 않다)가 통과
   ati: { ati_01: 5, ati_02: 4, ati_03: 2, ati_04: 6, ati_05: 3, attn_01: 2, ati_06: null, ati_07: 1, ati_08: 6, ati_09: 4, t_shown: T - 9900, t_submit: T - 9600 },
   ptt: { ptt_01: 4, ptt_02: 3, ptt_03: null, t_shown: T - 9590, t_submit: T - 9500 },
@@ -94,15 +94,15 @@ test('설문 점수 범위 밖은 거부', () => {
   assert.ok(validateSubmission(p, datas).some((m) => m.includes('clarity')));
 });
 
-test('참가자 정보: 정한 선택지만, 로봇 경험 기간은 0~99 의 0.5 단위 숫자나 null(답하지 않음), 닉네임은 저장하지 않음', () => {
+test('참가자 정보: 정한 선택지만, 로봇 경험 기간은 0~99 의 1년 단위 정수나 null(답하지 않음), 닉네임은 저장하지 않음', () => {
   for (const [k, v] of [['major', '컴퓨터공학'], ['academic_status', '학부 5학년'], ['robot_use_freq', '가끔'], ['age_range', undefined]]) {
     assert.ok(validateSubmission({ ...good(), [k]: v }, datas).includes(`${k} invalid`), `${k}=${v}`);
   }
-  for (const y of [-0.5, 0.3, 100, '2', NaN, Infinity, undefined]) assert.ok(validateSubmission({ ...good(), robot_exp_years: y }, datas).includes('robot_exp_years invalid'), String(y));
-  for (const y of [0, 0.5, 2, 99, null]) assert.deepEqual(validateSubmission({ ...good(), robot_exp_years: y }, datas), [], String(y));
+  for (const y of [-1, 0.5, 1.5, 100, '2', NaN, Infinity, undefined]) assert.ok(validateSubmission({ ...good(), robot_exp_years: y }, datas).includes('robot_exp_years invalid'), String(y));
+  for (const y of [0, 1, 2, 99, null]) assert.deepEqual(validateSubmission({ ...good(), robot_exp_years: y }, datas), [], String(y));
   const d = pickSubmission({ ...good(), nickname: '홍길동' });
   assert.equal(d.nickname, undefined);
-  assert.deepEqual([d.major, d.academic_status, d.robot_exp_years, d.robot_use_freq], ['공학', '석사과정', 1.5, '한 달에 여러 번']);
+  assert.deepEqual([d.major, d.academic_status, d.robot_exp_years, d.robot_use_freq], ['공학', '석사과정', 2, '한 달에 여러 번']);
 });
 
 test('게임 전 척도: 문항 key 는 정확히, 값은 1..점수 수나 null, 시각은 시작 → ATI → 신뢰 성향 순서', () => {

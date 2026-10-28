@@ -195,7 +195,7 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', (t
   const longest = (xs) => xs.reduce((a, b) => (Buffer.byteLength(b) > Buffer.byteLength(a) ? b : a));
   const scale = (keys, t) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: t + 0.123, t_submit: t + 1.123 });
   const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
-    robot_exp_years: 98.5, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
+    robot_exp_years: 99, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
     condition: 'numbers_shown', lang: 'ko', study_version: 'x'.repeat(32), is_test: false, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },
     assignment: { source: 'server', row: 1000002, order: 'AB', tasks: [...STUDY_TASKS] }, task_order: [...STUDY_TASKS],
     practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...big(data.practice),
