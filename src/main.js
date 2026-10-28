@@ -97,7 +97,11 @@ function showScene(data) {
 }
 $('view').insertAdjacentHTML('beforeend', '<div class="views"><button data-v="back"></button><button data-v="top"></button><button data-v="side"></button></div>');
 $('view').querySelectorAll('.views button').forEach((b) => { b.onclick = () => { viewChanges += 1; view.setView(b.dataset.v); }; });
-showScene(PR);
+// 첫 화면과 게임 전 질문의 3D: 작업이 하나면(시험 링크 ?tasks=X) 그 작업 장면. 둘이면 숨기고 연습부터 보인다.
+// 작업 순서(AB/BA)는 동의하고 시작한 뒤에 정해지므로, 한 작업 장면을 미리 보여 주면 절반은 첫 작업과 다른 장면을 보게 된다.
+const ONE_TASK = TASK_IDS.length === 1;
+showScene(ONE_TASK ? DATA[TASK_IDS[0]] : PR);
+$('view').hidden = !ONE_TASK;
 
 function setLang(l) {
   lang = l; L = STR[l]; S.lang = l;
@@ -244,6 +248,7 @@ function choose({ item, title, sub, data, entry, from }, done) {
 }
 
 function practice() {
+  $('view').hidden = false;
   showScene(PR);
   choose({ item: 'practice', title: L.practiceTitle, sub: L.practiceSub, data: PR, entry: PR.practice, from: PR.practice.from.q }, (r) => {
     S.practice = { task_id: PRACTICE_TASK, data_version: PR.version, data_hash: PR.hash, phase: 'practice', ...r };   // 연습은 결과 점수에 넣지 않지만 표시 배정과 시간은 남긴다
