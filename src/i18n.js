@@ -36,11 +36,11 @@ export const STR = {
     // 참가자 정보 질문(lib/config.js 의 출처, 질문 문장은 our translation)
     major: '전공 계열은 무엇인가요? 전공이 여러 개면 주전공을, 졸업했다면 마지막 전공을 골라 주세요.',
     academic: '현재 학적은 무엇인가요?',
-    years: '수업, 연구, 업무 등에서 로봇(예: 로봇 팔, 이동 로봇)을 직접 조작하거나 프로그래밍하거나 다룬 기간은 모두 합쳐 몇 년인가요? 없으면 0, 1년이 안 되면 0.5처럼 적어 주세요. 로봇청소기 같은 가전을 쓰기만 한 경우는 빼 주세요.',
+    years: '수업, 연구, 업무 등에서 로봇(예: 로봇 팔, 이동 로봇)을 직접 조작하거나 프로그래밍하거나 다룬 기간은 모두 합쳐 몇 년인가요? 1년 단위로, 1년이 안 되는 나머지 기간도 올려서 적어 주세요(없으면 0, 3개월이면 1, 1년 반이면 2). 로봇청소기 같은 가전을 쓰기만 한 경우는 빼 주세요.',
     yearsUnit: '년',
     freq: '지난 12개월 동안 로봇(예: 로봇 팔, 이동 로봇)을 직접 조작하거나 프로그래밍하거나 다룬 일이 얼마나 자주 있었나요?',
     errProfile: '모든 질문에 답해 주세요. 답하기 싫으면 "답하지 않음"을 고르면 됩니다.',
-    errYears: (max) => `로봇을 다룬 기간은 0~${max} 사이 숫자를 0.5 단위로 적어 주세요(예: 0, 0.5, 2). 답하기 싫으면 "답하지 않음"에 표시해 주세요.`,
+    errYears: (max) => `로봇을 다룬 기간은 0~${max} 사이 숫자를 1년 단위로 적어 주세요(예: 0, 1, 2). 답하기 싫으면 "답하지 않음"에 표시해 주세요.`,
     // 게임 전 척도 두 화면. ATI 안내와 문항은 공식 한국어판(종이용 'V 표시' 안내를 '골라 주세요'로, 6·9번 띄어쓰기만 다듬음), 신뢰 성향 문항·안내·단계 이름과 지시 응답 문항은 our translation
     scaleTitle: (i, n) => `게임 전 질문 (${i} / ${n})`,
     atiIntro: '기술적 시스템은 technical system을 우리나라 말로 번역한 것입니다. 기술적 시스템은 우리가 사용하는 각종 어플리케이션, 소프트웨어, 디지털 기기를 포함합니다. 아래 설문은 이러한 시스템과 사용자 사이의 친화력을 알아보기 위한 도구입니다. 문장마다 귀하의 생각에 해당하는 곳을 골라 주세요.',
@@ -126,11 +126,11 @@ export const STR = {
     age: 'Age group', pick: 'Please choose', start: 'Start',
     major: 'What is your field of study? If you have more than one major, choose your main major. If you have graduated, choose your last major.',
     academic: 'What is your current academic status?',
-    years: 'In total, for how many years have you operated, programmed, or worked hands-on with robots (for example, a robot arm or a mobile robot) in classes, research, or work? Enter 0 if never. Use decimals for less than a year (for example, 0.5). Only using a home appliance such as a robot vacuum does not count.',
+    years: 'In total, for how many years have you operated, programmed, or worked hands-on with robots (for example, a robot arm or a mobile robot) in classes, research, or work? Enter whole years and round any part of a year up: 0 if never, 1 for three months, 2 for a year and a half. Only using a home appliance such as a robot vacuum does not count.',
     yearsUnit: 'years',
     freq: 'In the last 12 months, how often, if at all, did you operate, program, or work hands-on with a robot (for example, a robot arm or a mobile robot)?',
     errProfile: 'Please answer every question. If you prefer not to answer, choose "Prefer not to say".',
-    errYears: (max) => `Please enter the years with robots as a number from 0 to ${max} in steps of 0.5 (for example, 0, 0.5, 2). If you prefer not to answer, check "Prefer not to say".`,
+    errYears: (max) => `Please enter the years with robots as a whole number from 0 to ${max} (for example, 0, 1, 2). If you prefer not to answer, check "Prefer not to say".`,
     // ATI instructions and items: official English version (ati-scale.org). Trust items and labels: TiA questionnaire (English original)
     scaleTitle: (i, n) => `Before the game (${i} / ${n})`,
     atiIntro: 'In the following questionnaire, we will ask you about your interaction with technical systems. The term "technical systems" refers to apps and other software applications, as well as entire digital devices (e.g., mobile phone, computer, TV, car navigation). Please indicate the degree to which you agree/disagree with the following statements.',

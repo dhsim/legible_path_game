@@ -156,7 +156,7 @@ function intro() {
     <label for="age">${L.age}</label><select id="age">${options(AGE_RANGES)}</select>
     <label for="major">${L.major}</label><select id="major">${options(MAJORS)}</select>
     <label for="academic">${L.academic}</label><select id="academic">${options(ACADEMIC_STATUS)}</select>
-    <label for="years">${L.years}</label><div class="years"><input id="years" type="number" inputmode="decimal" min="0" max="${ROBOT_YEARS_MAX}" step="0.5"><span>${L.yearsUnit}</span></div>
+    <label for="years">${L.years}</label><div class="years"><input id="years" type="number" inputmode="numeric" min="0" max="${ROBOT_YEARS_MAX}" step="1"><span>${L.yearsUnit}</span></div>
     <label class="choice"><input type="checkbox" id="years_na"> ${L.na}</label>
     <label for="freq">${L.freq}</label><select id="freq">${options(ROBOT_USE_FREQ)}</select>
     <label class="choice"><input type="checkbox" id="consent"> ${L.consent}</label>

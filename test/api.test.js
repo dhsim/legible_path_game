@@ -196,12 +196,12 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감(등�
           goal_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : far, t: TT + 0.5 })), ...big(d.segments[`${from}>${to}`]) };
       }) })));
   };
-  // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 숫자 글(98.5), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
+  // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 정수(99), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
   const scale = (keys, at) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: at + 0.123, t_submit: at + 1.123 });
   const payload = (A, B) => {
     const tasks = [A, B], study = tasks.every((id, i) => id === STUDY_TASKS[i]);   // 본 실험 작업이면 is_test false(한 글자 더 김), 아니면 시험 응답
     return { submission_id: wide(64), browser_id: wide(64), session_id: wide(64), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
-      robot_exp_years: 98.5, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
+      robot_exp_years: 99, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
       condition: 'numbers_shown', lang: 'ko', study_version: wide(32), is_test: !study, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },
       assignment: { source: 'server', row: 1000002, order: 'AB', tasks }, task_order: tasks,
       practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...big(data.practice),
