@@ -149,13 +149,18 @@ const goals = Object.keys(NAMES).map((id) => ({
   id, name: { ko: NAMES[id][0], en: NAMES[id][1] },
   pos: [item[id][0], item[id][1], TOP[id] + HOVER], dir: [0, 0, -1], approach: LIFT,
 }));
+// 검은 수거함 가운데의 내려놓기 지점. 화면에서 참가자가 고르는 목적지는 아니며 모든 식기의 운반 종점으로만 쓴다.
+goals.push({
+  id: 'DROP', name: { ko: '수거함', en: 'Collection bin' }, selectable: false,
+  pos: [TUB_X1 - TUB[0] / 2, 0, TUB[2] + HOVER], dir: [0, 0, -1], approach: LIFT,
+});
 
 export default {
   id: 'C3',
   name: { ko: '카페 테이블 치우기', en: 'Clearing a café table' },
   intro: {
-    ko: '테이블 끝에 고정된 로봇이, 앉아 있는 손님 앞의 그릇 다섯 개를 차례로 집으러 갑니다. 그릇마다 그리퍼를 바로 위까지 내렸다가 똑바로 들어 올리는 직선은 모든 경로가 같고, 그릇과 그릇 사이를 옮기는 길만 다릅니다.',
-    en: 'A robot fixed at the end of the table goes to pick up five items in front of a seated customer, one after another. Lowering the gripper to just above each item and lifting it straight up is the same for every route; only the way between items differs.',
+    ko: '로봇이 기준 자세에서 출발해 손님 앞의 식기까지 가는 경로를 고릅니다. 식기에 도착하면 로봇이 자동으로 식기를 검은 수거함에 내려놓고 기준 자세로 돌아온 뒤, 다음 식기를 시작합니다. 카드의 수치와 경로 비교는 선택한 식기까지 가는 구간만 반영합니다.',
+    en: 'Choose the route from the reference pose to an item in front of the customer. After reaching it, the robot automatically places the item in the black collection bin and returns before the next item. The cards compare only the route to the selected item.',
   },
   robot: 'm0609',
   base: { surface: [2 * X0, 0.77] },   // 받침대 윗면(화면용): 받침 충돌 구 범위(x ±0.14 는 테이블 끝까지, y 는 케이블 쪽 −0.381 을 덮게 ±0.385)
@@ -165,9 +170,10 @@ export default {
   // 대기 자세: 받침 앞 15cm 에서 툴이 아래를 봄(shelf 와 같은 거리), 높이는 들어 올린 높이 중 가장 높은 값(유리잔 0.16 + 0.12 = 0.28m)
   start: { pos: [0.15, 0, GLASS_H + HOVER + LIFT], dir: [0, 0, -1] },
   goals,
+  workflow: { type: 'pickup-drop-return', drop: 'DROP' },
   practice: 'shelf',
   metrics: ['time_s', 'person_cm', 'C3_out_of_view_s'],
-  demo: ['start', 'plate'],   // 소개 애니메이션: 손님 앞 접시로 가는 구간(로봇·손님·그릇이 함께 보임)
+  demo: ['start', 'plate'],   // 소개 애니메이션: 기존처럼 기준 자세에서 선택한 식기까지 가는 비교 대상 구간
   views: {   // 화면 캡처로 확인해 고름(로봇·그릇·손님 얼굴이 함께 보이게, 카트가 앞을 가리지 않게)
     back: { pos: [-0.7, -0.75, 1.45], target: [0.45, 0.05, 0.1] },
     top: { pos: [0.3, 0.05, 2.3], target: [0.3, 0.05, 0.0] },

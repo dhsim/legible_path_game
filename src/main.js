@@ -2,12 +2,12 @@
 //   작업마다 [소개(장면 + 소개 애니메이션 + 글) → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택) × 목적지 5곳] →
 //   설문 → 확인 문제(숫자를 보여 준 조건만, 연습 카드) → 제출 → 성향 결과(작업들을 합쳐 지표 key 마다)
 import { createScene } from './scene.js';
-import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_YEARS_MAX, ROBOT_USE_FREQ, ATI_PAGE, PTT,
+import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_MONTHS_MAX, ROBOT_EXPERIENCE_KINDS, ROBOT_USE_FREQ, ATI_PAGE, PTT,
   PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS, STUDY_TASKS, MAX_TASKS, PRACTICE_TASK, START_WAIT_MS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
 import { TYPE_TEXT } from './result_text.js';
 import { STR, EN_OPTIONS, TYPES } from './i18n.js';
-import { validateSubmission, orderTasks, isYears } from '../lib/validate.js';
+import { validateSubmission, orderTasks, isMonths } from '../lib/validate.js';
 import { createItemTimer } from '../lib/item_times.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
@@ -27,6 +27,13 @@ const shuffle = (a) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--
 const randomOf = (a) => a[Math.floor(Math.random() * a.length)];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (id) => document.getElementById(id);
+// 모바일에서 다음 단계가 이전 화면의 스크롤 위치를 이어받지 않게 한다.
+const screenTop = () => requestAnimationFrame(() => {
+  window.scrollTo(0, 0);
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  panel.scrollTop = 0;
+});
 
 function browserId() {
   try {
@@ -79,7 +86,7 @@ const S = { submission_id: uid(), session_id: uid(), browser_id: browserId(), co
 const SHOW_NUMBERS = S.condition !== 'numbers_hidden';
 // 문항(화면)별 걸린 시간과 질문별 답한 시각(lib/item_times.js). 입력이 바뀔 때마다 그 질문의 마지막 답 시각을 고친다.
 const timer = createItemTimer(now);
-const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', years: 'robot_exp_years', years_na: 'robot_exp_years', freq: 'robot_use_freq', consent: 'consent', free: 'free_text' };
+const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', months: 'robot_exp_months', months_na: 'robot_exp_months', exp_kind: 'robot_exp_kind', freq: 'robot_use_freq', consent: 'consent', privacy_consent: 'privacy_consent', free: 'free_text' };
 const onAnswer = (ev) => { const el = ev.target, q = Q_OF[el.id] || (el.type === 'radio' ? el.name.replace(/^ck_/, '') : null); if (q) timer.answer(q); };
 panel.addEventListener('input', onAnswer);
 panel.addEventListener('change', (ev) => { if (ev.target.type === 'radio' || ev.target.type === 'checkbox' || ev.target.tagName === 'SELECT') onAnswer(ev); });
@@ -94,6 +101,12 @@ let cur = null;   // 지금 하는 작업 { data, rec(S.tasks 의 기록) }
 const goalName = (data, id) => (id === 'start' ? L.startName : data.goals.find((g) => g.id === id).label);
 const goalQ = (data, id) => (id === 'start' ? data.start.q : data.goals.find((g) => g.id === id).q);
 const cardOf = (entry, id) => entry.cards.find((c) => c.id === id);
+const selectableGoals = (data) => data.goals.filter((g) => g.selectable !== false);
+const firstCard = (entry) => entry && entry.cards[0];
+const reversedCard = (card) => {
+  const duration = card.t.at(-1);
+  return { ...card, id: `${card.id}:reverse`, q: [...card.q].reverse(), t: [...card.t].reverse().map((t) => duration - t) };
+};
 
 // 3D 화면: 작업이 바뀌면 이전 장면을 정리하고 새로 만든다. 시점 버튼(틀에 가려 안 보일 때)은 화면 칸에 한 번만 붙인다
 let goalTap = null, viewChanges = 0;   // viewChanges: 지금 화면에서 시점을 바꾼 횟수(끌기, 시점 버튼)
@@ -101,25 +114,36 @@ let view = null, viewData = null;
 function showScene(data) {
   if (viewData !== data) {
     view?.dispose();
-    view = createScene($('view'), data, { onGoalTap: () => goalTap, onViewChange: () => { viewChanges += 1; } });
+    view = createScene($('view'), data, {
+      onGoalTap: () => goalTap,
+      onViewChange: () => { viewChanges += 1; },
+      onPlaybackState: (state) => {
+        const b = $('pauseMotion'); if (!b) return;
+        b.disabled = state === 'idle'; b.textContent = state === 'paused' ? L.resumeMotion : L.pauseMotion;
+      },
+    });
     viewData = data;
   }
   return view;
 }
-$('view').insertAdjacentHTML('beforeend', '<div class="views"><button data-v="back"></button><button data-v="top"></button><button data-v="side"></button></div>');
+$('view').insertAdjacentHTML('beforeend', '<div class="views"><button data-v="back"></button><button data-v="top"></button><button data-v="side"></button><button id="pauseMotion" class="pause-motion" disabled></button></div>');
 $('view').querySelectorAll('.views button').forEach((b) => { b.onclick = () => { viewChanges += 1; view.setView(b.dataset.v); }; });
+$('pauseMotion').onclick = () => view.togglePause();
 // 첫 화면과 게임 전 질문의 3D: 작업이 하나면(시험 링크 ?tasks=X) 그 작업 장면. 둘이면 숨기고 연습부터 보인다.
 // 작업 순서(AB/BA)는 동의하고 시작한 뒤에 정해지므로, 한 작업 장면을 미리 보여 주면 절반은 첫 작업과 다른 장면을 보게 된다.
 const ONE_TASK = TASK_IDS.length === 1;
 showScene(ONE_TASK ? DATA[TASK_IDS[0]] : PR);
-$('view').hidden = !ONE_TASK;
+$('view').hidden = true;   // 진입 화면은 모바일에서 설문이 잘리지 않도록 3D 장면을 숨긴다.
 
 function setLang(l) {
   lang = l; L = STR[l]; S.lang = l;
-  document.documentElement.lang = l; document.title = L.title;
+  document.documentElement.lang = l;
+  const taskNames = TASK_IDS.map((id) => DATA[id].name[l]);
+  document.title = taskNames.length === 1 ? `${taskNames[0]} | ${L.title}` : `${taskNames.join(' + ')} | ${L.title}`;
   for (const d of Object.values(DATA)) d.goals.forEach((g) => { g.label = g.name[l]; });
   view.markOrder(cur ? cur.rec.order : []);
   $('view').querySelectorAll('.views button').forEach((b) => { b.textContent = L.views[b.dataset.v]; });
+  $('pauseMotion').textContent = view.isPaused() ? L.resumeMotion : L.pauseMotion;
 }
 setLang(lang);
 
@@ -148,40 +172,59 @@ async function registerStart(body) {
 }
 let assignP = Promise.resolve(null);
 
-const PROFILE = ['age', 'major', 'academic', 'years', 'freq'], CHECKS = ['years_na', 'consent'];
+const PROFILE = ['age', 'major', 'academic', 'months', 'exp_kind', 'freq'], CHECKS = ['months_na', 'consent', 'privacy_consent'];
 function intro() {
+  screenTop();
   timer.start('intro');
   const keep = PROFILE.map((id) => $(id)?.value ?? ''), checked = CHECKS.map((id) => $(id)?.checked ?? false);   // 언어를 바꿔 다시 그릴 때 입력을 남긴다
   panel.innerHTML = `
     <div class="lang">${LANGS.map((l) => `<button data-l="${l}" class="${l === lang ? 'on' : ''}">${l === 'ko' ? '한국어' : 'English'}</button>`).join('')}</div>
     <h1>${L.title}</h1>
-    <p>${L.intro(TASK_IDS.length, DATA[TASK_IDS[0]].goals.length, EST_MINUTES)}</p>
-    <p class="note">${L.note}${IS_TEST ? L.testMode : ''}</p>
+    <p class="intro-copy">${L.intro(TASK_IDS.length, DATA[TASK_IDS[0]].goals.length, EST_MINUTES)}</p>
+    <p class="note">${L.note}</p>
+    <p class="motion-warning">${L.simulationNotice}</p>
     <label for="age">${L.age}</label><select id="age">${options(AGE_RANGES)}</select>
     <label for="major">${L.major}</label><select id="major">${options(MAJORS)}</select>
     <label for="academic">${L.academic}</label><select id="academic">${options(ACADEMIC_STATUS)}</select>
-    <label for="years">${L.years}</label><div class="years"><input id="years" type="number" inputmode="numeric" min="0" max="${ROBOT_YEARS_MAX}" step="1"><span>${L.yearsUnit}</span></div>
-    <label class="choice"><input type="checkbox" id="years_na"> ${L.na}</label>
+    <label for="exp_kind">${L.expKind}</label><select id="exp_kind">${options(ROBOT_EXPERIENCE_KINDS)}</select>
+    <label for="months">${L.months}</label><div class="years"><input id="months" type="number" inputmode="numeric" min="0" max="${ROBOT_MONTHS_MAX}" step="1"><span>${L.monthsUnit}</span></div>
+    <label class="choice"><input type="checkbox" id="months_na"> ${L.na}</label>
     <label for="freq">${L.freq}</label><select id="freq">${options(ROBOT_USE_FREQ)}</select>
+    <details class="study-info"><summary>${L.privacyInfo}</summary><p class="note">${L.privacyDetails}</p></details>
     <label class="choice"><input type="checkbox" id="consent"> ${L.consent}</label>
+    <label class="choice"><input type="checkbox" id="privacy_consent"> ${L.privacyConsent}</label>
     <p id="err" class="error"></p>
-    <button class="primary" id="go">${L.start}</button>`;
+    <button class="primary" id="go">${L.start}</button>${IS_TEST ? `<button id="testerSkip">${L.testerSkip}</button>` : ''}`;
   PROFILE.forEach((id, k) => { $(id).value = keep[k]; });
   CHECKS.forEach((id, k) => { $(id).checked = checked[k]; });
-  const yearsNa = () => { $('years').disabled = $('years_na').checked; };   // 답하지 않음이면 숫자 칸을 막는다(둘 다 적힌 응답이 생기지 않게)
-  $('years_na').onchange = yearsNa; yearsNa();
+  const monthsNa = () => { $('months').disabled = $('months_na').checked || $('exp_kind').value === '없음'; if ($('exp_kind').value === '없음') $('months').value = 0; };
+  $('months_na').onchange = monthsNa; $('exp_kind').onchange = monthsNa; monthsNa();
   panel.querySelectorAll('.lang button').forEach((b) => { b.onclick = () => { setLang(b.dataset.l); intro(); }; });
   $('go').onclick = () => {
-    const years = $('years_na').checked ? null : $('years').valueAsNumber;   // 빈칸이나 숫자가 아닌 글은 NaN
-    if (['age', 'major', 'academic', 'freq'].some((id) => !$(id).value)) { $('err').textContent = L.errProfile; return; }
-    if (!isYears(years)) { $('err').textContent = L.errYears(ROBOT_YEARS_MAX); return; }
-    if (!$('consent').checked) { $('err').textContent = L.errConsent; return; }
-    Object.assign(S, { age_range: $('age').value, major: $('major').value, academic_status: $('academic').value, robot_exp_years: years, robot_use_freq: $('freq').value, consent: true,
+    const months = $('months_na').checked ? null : $('months').valueAsNumber;
+    if (['age', 'major', 'academic', 'exp_kind', 'freq'].some((id) => !$(id).value)) { $('err').textContent = L.errProfile; return; }
+    if (!isMonths(months)) { $('err').textContent = L.errMonths(ROBOT_MONTHS_MAX); return; }
+    if (!$('consent').checked || !$('privacy_consent').checked) { $('err').textContent = L.errConsent; return; }
+    Object.assign(S, { age_range: $('age').value, major: $('major').value, academic_status: $('academic').value, robot_exp_months: months, robot_exp_kind: $('exp_kind').value, robot_use_freq: $('freq').value, consent: true, privacy_consent: true,
       viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 } });
     S.timestamps.start = now();
     timer.end('intro', S.timestamps.start);
     if (!DRY_RUN) assignP = registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, lang: S.lang, study_version: STUDY_VERSION, data_version: PR.version, tasks: TASK_IDS, is_test: IS_TEST, is_pilot: S.is_pilot, src: S.src, t_start: S.timestamps.start }));
     scalePage(0);
+  };
+  if (IS_TEST) $('testerSkip').onclick = () => {
+    // 미리보기에서만: 실제 참가자 화면에는 이 버튼이 없으며, 제출 없이 작업 장면만 빠르게 확인한다.
+    const t0 = now(), t1 = t0 + 1, t2 = t0 + 2;
+    Object.assign(S, {
+      age_range: AGE_RANGES[0], major: MAJORS[0], academic_status: ACADEMIC_STATUS[0],
+      robot_exp_months: 0, robot_exp_kind: '없음', robot_use_freq: '전혀 없음', consent: true, privacy_consent: true,
+      viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 },
+      ati: { ...Object.fromEntries(ATI_PAGE.map((key) => [key, null])), t_shown: t0, t_submit: t1 },
+      ptt: { ...Object.fromEntries(PTT.items.map(({ key }) => [key, null])), t_shown: t1, t_submit: t2 },
+    });
+    S.timestamps.start = t0;
+    timer.end('intro', t0); timer.start('ati', t0); timer.end('ati', t1); timer.start('ptt', t1); timer.end('ptt', t2);
+    practice();
   };
 }
 
@@ -192,6 +235,7 @@ const SCALE_PAGES = [{ id: 'ati', keys: ATI_PAGE, intro: 'atiIntro' }, { id: 'pt
 const scaleItem = (name, q, sc) => `<label id="q_${name}">${esc(q)}</label><div class="likert labeled" role="radiogroup" aria-labelledby="q_${name}" style="--n:${sc.labels.length}">${sc.labels.map((l, i) =>
   `<label><input type="radio" name="${name}" value="${i + 1}"><span>${esc(l)}</span></label>`).join('')}<label class="na"><input type="radio" name="${name}" value="na"><span>${esc(sc.na)}</span></label></div>`;
 function scalePage(k) {
+  screenTop();
   const pg = SCALE_PAGES[k], sc = L.scales[pg.id];
   panel.innerHTML = `<h2>${L.scaleTitle(k + 1, SCALE_PAGES.length)}</h2><p class="muted">${esc(L[pg.intro])}</p>
     ${pg.keys.map((key) => scaleItem(key, L.items[key], sc)).join('')}
@@ -212,9 +256,14 @@ function scalePage(k) {
 const cardHtml = (s, c, metrics, extra = '') => `<div class="card${extra}" data-id="${s.cand_id}"><div class="head"><span class="swatch" style="background:${s.color}"></span>${L.route(s.label)}</div>
   ${SHOW_NUMBERS ? `<div class="nums">${metrics.map((m) => `<div>${esc(label(m))}<b>${fmt(m, c[m.key])}</b></div>`).join('')}</div>` : ''}</div>`;
 const cardNote = (data) => [...data.metrics.map((m) => txt(m).note).filter(Boolean), ...(data.common_cm === 0 ? [] : [L.commonNote(data.common_cm)])].map(esc).join(' ');
+const needsMotionWarning = (data, cand, cands) => {
+  const burden = data.metrics.filter((m) => /acc|tilt|approach/i.test(m.key));
+  return burden.some((m) => Number.isFinite(cand[m.key]) && cand[m.key] === Math.max(...cands.map((x) => x[m.key])));
+};
 
 // 후보 카드 화면. 구간의 카드 묶음(버전) 중 하나를 무작위로 고르고, 이름(A/B/C), 색, 위치도 참가자마다 섞는다.
 function choose({ item, title, sub, data, entry, from }, done) {
+  screenTop();
   view.stop(); view.setPose(from);
   const set_index = Math.floor(Math.random() * entry.sets.length);
   const cands = entry.sets[set_index].map((id) => cardOf(entry, id));
@@ -223,7 +272,7 @@ function choose({ item, title, sub, data, entry, from }, done) {
   view.showCandidates(shown.map((s, k) => ({ id: s.cand_id, q: cands[perm[k]].q, color: s.color })));
   view.highlight(null);
   panel.innerHTML = `<h2>${title}</h2><p class="muted">${sub}</p>` + shown.map((s, k) => cardHtml(s, cands[perm[k]], data.metrics)).join('') +
-    `<p class="muted" id="hint">${L.cardHint}</p>${SHOW_NUMBERS ? `<p class="note">${cardNote(data)}</p>` : ''}<p id="err" class="error"></p><button class="primary" id="ok" disabled>${L.confirm}</button>`;
+    `<p class="muted" id="hint">${L.cardHint}</p><p class="motion-warning" id="motionWarning" hidden role="alert"></p>${SHOW_NUMBERS ? `<p class="note">${cardNote(data)}</p>` : ''}<p id="err" class="error"></p><button class="primary" id="ok" disabled>${L.confirm}</button>`;
   const t_shown = now(), hidden0 = S.hidden_ms, full = {}, play_events = [];   // play_events: 카드를 눌러 재생한 순서, 시각, 끝까지 봤는지
   timer.start(item, t_shown);
   viewChanges = 0;
@@ -235,6 +284,8 @@ function choose({ item, title, sub, data, entry, from }, done) {
       panel.querySelectorAll('.card').forEach((x) => x.classList.toggle('selected', x === el));
       $('ok').disabled = false;
       const c = cands.find((x) => x.id === chosen), id = chosen, t = now();
+      $('motionWarning').hidden = !needsMotionWarning(data, c, cands);
+      if (!$('motionWarning').hidden) $('motionWarning').textContent = L.motionWarning;
       stopPlay(t);
       if (play_events.length >= MAX_PLAYS) {   // 기록 한도를 넘으면 고르기만 하고 재생하지 않는다(서버 검사와 같은 한도)
         view.stop(); view.highlight(id); view.setPose(from);
@@ -269,6 +320,7 @@ function practice() {
 
 // 작업 순서: 서버가 시트 행 번호로 정한 AB/BA(4명씩 ABBA/BAAB, lib/config.js). 연습을 마친 뒤 START_WAIT_MS 까지 기다리고, 그때까지 없으면 화면이 무작위로 정한다.
 async function assign() {
+  screenTop();
   view.stop(); view.showCandidates([]);
   panel.innerHTML = `<p class="muted">${L.preparing}</p>`;
   const r = await Promise.race([assignP, sleep(START_WAIT_MS).then(() => null)]);
@@ -288,10 +340,11 @@ function startTask(i) {
 // 작업 소개: 장면을 그 작업으로 바꾸고, 소개 구간(demo)을 반복 재생하면서 글을 함께 보여 준다. 시작 버튼은 바로 누를 수 있고
 // (카드 화면이 끝까지 보기를 강제하지 않고 played_full 만 남기는 것과 같게) 소개 경로를 한 번이라도 끝까지 봤는지 intro_played_full 로 남긴다.
 function taskIntro() {
+  screenTop();
   const { data, rec } = cur, v = showScene(data);
   v.stop(); v.showCandidates([]); v.markOrder([]); v.setPose(data.start.q);
-  panel.innerHTML = `<h2>${L.taskTitle(rec.position + 1, S.task_order.length, esc(data.name[lang]))}</h2><p>${esc(data.intro[lang])}</p>
-    <p class="muted">${L.introHint}</p><button class="primary" id="go">${L.introGo}</button>`;
+  panel.innerHTML = `<h2>${L.taskTitle(rec.position + 1, S.task_order.length, esc(data.name[lang]))}</h2><p class="intro-copy">${esc(L.taskIntro?.[data.id] || data.intro[lang])}</p>
+    <p class="camera-tip">${L.cameraHelp}</p><p class="muted">${L.introHint}</p><button class="primary" id="go">${L.introGo}</button>`;
   rec.t_intro_shown = now(); rec.intro_played_full = false;
   timer.start(`task${rec.position + 1}_intro`, rec.t_intro_shown);
   const demo = data.demo && { id: 'demo', q: data.demo.q };
@@ -304,17 +357,19 @@ function taskIntro() {
 // 확정 전에는 다른 목적지로 바꿀 수 있고(순서를 고민할 수 있게), 눌러 본 목적지와 시각을 goal_events 에 남긴다.
 // 카드는 확정한 뒤에만 보이므로, 카드를 보고 목적지를 바꾸는 일(보여 줄 카드 묶음을 스스로 고르는 일)은 생기지 않는다.
 function pickGoal(i) {
-  const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
+  screenTop();
+  const { data, rec } = cur, goals = selectableGoals(data), from = data.workflow ? 'start' : i === 0 ? 'start' : rec.order[i - 1];
   view.stop(); view.showCandidates([]); view.markOrder(rec.order); view.setPose(goalQ(data, from));
-  const left = data.goals.filter((g) => !rec.order.includes(g.id)).map((g) => esc(g.label)).join(', ');
-  panel.innerHTML = `<h2>${L.goalTitle(i + 1, data.goals.length)}</h2>
+  const left = goals.filter((g) => !rec.order.includes(g.id)).map((g) => esc(g.label)).join(', ');
+  panel.innerHTML = `<h2>${L.goalTitle(i + 1, goals.length)}</h2>
     <p>${L.goalAsk(left)}</p>
-    <p class="muted">${L.goalHelp}</p><p id="picked"></p><p id="err" class="error"></p>
+    <p class="camera-tip">${L.cameraHelp}</p><p class="muted">${L.goalHelp}</p><p id="picked"></p><p id="err" class="error"></p>
     <button class="primary" id="go" disabled>${L.goalGo}</button>`;
   const t_goal_shown = now(), hidden0 = S.hidden_ms, goal_events = [];
   timer.start(`task${rec.position + 1}_goal_${i + 1}`, t_goal_shown);
   viewChanges = 0;
   goalTap = (id) => {
+    if (!goals.some((g) => g.id === id)) return;
     if (rec.order.includes(id)) { $('err').textContent = L.errVisited; return; }
     if (goal_events.at(-1)?.to === id) return;   // 지금 고른 목적지
     if (goal_events.length >= MAX_PLAYS) { $('err').textContent = L.errSwitchLimit; return; }
@@ -335,24 +390,42 @@ function pickGoal(i) {
 }
 
 function segment(i, to, goalPick) {
-  const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
-  const entry = data.segments[`${from}>${to}`];
-  choose({ item: `task${rec.position + 1}_route_${i + 1}`, title: L.segTitle(i + 1, data.goals.length, esc(goalName(data, from)), esc(goalName(data, to))), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from) }, (r, cands) => {
+  const { data, rec } = cur, goals = selectableGoals(data);
+  const workflow = data.workflow?.type === 'pickup-drop-return' ? data.workflow : null;
+  const from = workflow ? 'start' : i === 0 ? 'start' : rec.order[i - 1];
+  const routeTo = to;
+  const entry = data.segments[`${from}>${routeTo}`];
+  const chooseRoute = () => choose({ item: `task${rec.position + 1}_route_${i + 1}`, title: L.segTitle(i + 1, goals.length, esc(goalName(data, from)), esc(goalName(data, routeTo))), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from) }, (r, cands) => {
     rec.order.push(to);
-    rec.segments.push({ index: i, from, to, ...goalPick, ...r });
+    rec.segments.push({ index: i, from, to: routeTo, selected_item: to, ...goalPick, ...r });
     const c = cands.find((x) => x.id === r.chosen);
     view.showCandidates([{ id: c.id, q: c.q, color: '#1f2430' }]);
     panel.innerHTML = `<p class="muted">${L.moving}</p>`;
     view.setPose(goalQ(data, from));
-    // 고른 경로는 실제 속도로. 목적지를 다 들르면 다음 작업, 마지막 작업이면 설문
-    view.play(c, () => (i + 1 < data.goals.length ? pickGoal(i + 1) : rec.position + 1 < S.task_order.length ? startTask(rec.position + 1) : survey()));
+    const next = () => (i + 1 < goals.length ? pickGoal(i + 1) : rec.position + 1 < S.task_order.length ? startTask(rec.position + 1) : survey());
+    // 참가자가 고른 목적지까지 간 뒤, 후속 처리와 복귀는 자동 재생한다. 이 구간은 카드와 분석값에 포함하지 않는다.
+    view.play(c, () => {
+      if (!workflow) return next();
+      const delivery = firstCard(data.segments[`${to}>${workflow.drop}`]);
+      const returnHome = firstCard(data.segments[`start>${workflow.drop}`]);
+      if (!delivery || !returnHome) return next();
+      view.showCandidates([]);
+      view.carryItem(to);
+      view.play(delivery, () => {
+        view.stowItem(to);
+        view.play(reversedCard(returnHome), next);
+      });
+    });
   });
+
+  chooseRoute();
 }
 
 // 참가자가 본 카드 숫자(작업 순서대로, 같은 key 는 한 번)
 const seenMetrics = () => [...new Map(S.task_order.flatMap((id) => DATA[id].metrics).map((m) => [m.key, m])).values()];
 
 function survey() {
+  screenTop();
   S.timestamps.survey_shown = now();
   timer.start('survey', S.timestamps.survey_shown);
   view.showCandidates([]);
@@ -373,10 +446,19 @@ function survey() {
       clarity: likertValue('clarity'), security: likertValue('security'), frustration: likertValue('frustration'),
       free_text: $('free').value.trim(),
     };
+    const missing = [
+      ['path_reason', sv.path_reason], ['order_reason', sv.order_reason], ['look_at', sv.look_at],
+      ['clarity', sv.clarity], ['security', sv.security], ['frustration', sv.frustration],
+    ].filter(([, v]) => v === undefined).map(([k]) => k);
+    if (missing.length) {
+      $('err').textContent = `${L.errSurvey} (${missing.join(', ')})`;
+      panel.querySelector(`input[name="${missing[0]}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     const t = now();
     // 설문 화면에서 응답 전체를 검사한다(아직 풀지 않은 확인 문제만 빼고). 확인 문제 화면으로 넘어간 뒤에는 설문으로 돌아갈 수 없기 때문
     const errors = validateSubmission(payloadOf({ ...S, survey: sv, timestamps: { ...S.timestamps, survey_submit: t } }, { survey: t }), DATA).filter((m) => m !== 'practice check invalid');
-    if (errors.length) { $('err').textContent = L.errSurvey; console.warn('validation', errors); return; }
+    if (errors.length) { $('err').textContent = `${L.errSurvey} ${errors.join(', ')}`; console.warn('validation', errors); return; }
     S.survey = sv;
     S.timestamps.survey_submit = t;
     timer.end('survey', t);
@@ -387,6 +469,7 @@ function survey() {
 // 확인 문제(숫자를 보여 준 조건만): 본 게임과 설문을 마친 뒤에 연습 카드를 다시 보여 주고 연습 카드의 숫자마다 같은 방식으로 묻는다.
 // 본 게임 앞에 두면 묻는 숫자에 주의가 쏠리고 "숫자를 읽으라"는 신호가 되어 선택에 영향을 줄 수 있어서, 선택이 다 끝난 뒤에 둔다. 정답은 알려 주지 않는다.
 function check() {
+  screenTop();
   view.showCandidates([]);
   const pr = S.practice, ordered = [...pr.shown].sort((a, b) => a.pos - b.pos), card = (s) => cardOf(PR.practice, s.cand_id);
   const bestLabels = (m) => {
@@ -469,6 +552,7 @@ function finalRoute(t) {
 }
 
 function result(notice) {
+  screenTop();
   const metrics = seenMetrics();
   const segs = S.tasks.flatMap((t) => t.segments.map((s) => ({ candidates: shownCards(DATA[t.task_id], s), chosenIdx: s.shown.findIndex((x) => x.cand_id === s.chosen) })));
   const r = tendency(segs, metrics), top = metrics.find((m) => m.key === r.type);
@@ -483,6 +567,7 @@ function result(notice) {
     ${S.tasks.map((t) => `<p>${finalRoute(t)}</p>`).join('')}
     ${S.tasks.map((t, i) => `<button class="replay" data-i="${i}">${L.replay(esc(DATA[t.task_id].name[lang]), REPLAY_SPEED)}</button>`).join(' ')}
     ${text ? `<h3>${L.aboutTitle}</h3>${text.about.map((p) => `<p>${esc(p)}</p>`).join('')}` : ''}
+    <h3>${L.debriefTitle}</h3><div class="debrief">${L.debrief.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
     <p class="note">${L.disclaimer}</p></div>
     <p class="muted">${esc(notice || L.thanks)}</p>`;
   // 최종 경로 다시 보기: 그 작업 장면으로 바꿔 고른 경로를 이어서 재생

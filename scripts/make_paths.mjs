@@ -333,7 +333,17 @@ function validSets(cands) {
   const x = cands.map(shown), cv = cands.map(tipCurve);
   const ok = x.map((a, i) => x.map((b, j) => i !== j && !beats(a, b) && !beats(b, a) && a.some((v, m) => v !== b[m]) &&
     Math.max(...cv[i].map((p, k) => norm(sub(p, cv[j][k])))) >= MIN_SPATIAL));   // 길이 비율로 맞춘 점끼리 가장 크게 벌어진 거리
-  for (let k = CARDS; k >= MIN_CARDS; k--) { const sets = [...cliques(ok, k)]; if (sets.length) return sets; }
+  for (let k = CARDS; k >= MIN_CARDS; k--) {
+    const sets = [...cliques(ok, k)];
+    if (!sets.length) continue;
+    // 가득 찬 컵 과제에서는 '거의 수직으로 든' 경로 두 개를 함께 비교할 수 있게 한다.
+    // 0°에 가까운 값끼리도 시간·가속도는 달라질 수 있으므로, 기울기 하나만으로 선택이 정해지지 않게 한다.
+    if (TASK.id === 'C2') {
+      const upright = sets.filter((s) => s.filter((i) => cands[i].values.tilt_deg <= 5).length >= 2);
+      if (upright.length) return upright;
+    }
+    return sets;
+  }
   return [];
 }
 // 묶음 하나의 정보 행렬 (1/J) Σ_j (x_j − x̄)(x_j − x̄)ᵀ. 대칭 3x3 을 [00, 01, 02, 11, 12, 22] 로
@@ -483,12 +493,25 @@ async function main() {
   }
   const ends = endpoints(), start = ends.start, goals = spec.goals.map((g) => ends[g.id]), hasPractice = typeof spec.practice === 'object';
   const jobs = [];
-  for (const A of [start, ...goals]) for (const B of goals) if (A.id !== B.id) jobs.push([`${A.id}>${B.id}`, A.id, B.id]);
+  if (spec.workflow?.type === 'pickup-drop-return') {
+    const drop = ends[spec.workflow.drop];
+    if (!drop) throw new Error(`workflow drop '${spec.workflow.drop}' is not a goal`);
+    const selectable = spec.goals.filter((g) => g.selectable !== false).map((g) => ends[g.id]);
+    // 이 워크플로는 매번 기준 자세에서 물건을 집고, 고정 인계점으로 운반한 뒤 기준 자세로 복귀한다.
+    // 따라서 사용하지 않는 물건↔물건 조합은 계산하지 않는다. 복귀는 start>drop 경로를 역재생한다.
+    const needed = [[start, drop], ...selectable.flatMap((g) => [[start, g], [g, drop]])];
+    for (const [A, B] of needed) jobs.push([`${A.id}>${B.id}`, A.id, B.id]);
+  } else {
+    for (const A of [start, ...goals]) for (const B of goals) if (A.id !== B.id) jobs.push([`${A.id}>${B.id}`, A.id, B.id]);
+  }
   const demoKey = spec.demo.join('>');
   if (!jobs.some(([k]) => k === demoKey)) throw new Error(`demo ${demoKey} is not a segment`);
   const res = await measureAll(spec.id, hasPractice ? [...jobs, ['practice', 'practice-from', 'practice-to']] : jobs, workers);
   const t1 = Date.now(), failed = [], pools = [];
-  for (const [key] of jobs) {
+  const choiceKeys = new Set(spec.workflow?.type === 'pickup-drop-return'
+    ? spec.goals.filter((g) => g.selectable !== false).map((g) => `start>${g.id}`)
+    : jobs.map(([key]) => key));
+  for (const [key] of jobs.filter(([key]) => choiceKeys.has(key))) {
     const { cands, sets } = res[key], x = cands.map(shown);
     if (!sets.length) { failed.push(`${key}: no valid set among ${cands.length} feasible candidates`); continue; }
     // 바라는 것을 벌점으로(preferRange 범위 2, 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다
@@ -507,6 +530,13 @@ async function main() {
     segments[p.key] = { cards: used.map((j) => card(p.cands[j], id(j))), sets: pick[i].map((s) => p.sets[s].map(id)) };
     pick[i].forEach((s) => shownSets.push(p.sets[s].map((j) => p.x[j])));
   });
+  // 자동 전달·복귀용 구간은 참가자가 비교하지 않으므로 실험 카드 묶음을 만들지 않는다.
+  // 충돌 없는 후보 중 관절 보간을 우선해 대표 경로 하나만 저장한다.
+  for (const [key] of jobs.filter(([key]) => !choiceKeys.has(key))) {
+    const cands = res[key].cands, c = cands.find((x) => x.how === 'joint') || cands[0];
+    if (!c) { failed.push(`${key}: no feasible automatic path`); continue; }
+    segments[key] = { cards: [card(c, `${key}:auto`)], sets: [], automatic: true };
+  }
   const r3 = (v) => v.map((x) => round(x, 3)), r4 = (v) => v.map((x) => round(x, 4)), pose = (e) => ({ pos: r3(e.pos), dir: r3(e.dir), q: r4(e.q) });
   let practice;
   if (hasPractice) {
@@ -536,8 +566,9 @@ async function main() {
     people: (spec.people || []).map((h) => ({ parts: h.parts.map((o) => (o.c ? { c: r3(o.c), r: o.r } : { a: r3(o.a), b: r3(o.b), r: o.r })) })),
     metrics: METRIC_LIST.map(metricMeta),
     start: pose(start),
-    goals: goals.map((g) => ({ id: g.id, name: g.name, ...pose(g), approach_cm: Math.round((g.approach || 0) * 100) })),
+    goals: goals.map((g) => ({ id: g.id, name: g.name, selectable: g.selectable !== false, ...pose(g), approach_cm: Math.round((g.approach || 0) * 100) })),
     segments,
+    ...(spec.workflow ? { workflow: spec.workflow } : {}),
     ...(practice ? { practice } : {}),
     demo: demo ? { from: spec.demo[0], to: spec.demo[1], how: demo.how, q: demo.q, t: demo.t } : null,
   };
@@ -562,4 +593,5 @@ async function main() {
   if (failed.length) process.exitCode = 1;
 }
 
-if (isMainThread && process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+// Windows에서는 file URL과 argv의 대소문자·구분자 표기가 달라질 수 있어, 실행 파일명으로 직접 호출 여부를 판단한다.
+if (isMainThread && /make_paths\.mjs$/i.test((process.argv[1] || '').replaceAll('\\', '/'))) await main();

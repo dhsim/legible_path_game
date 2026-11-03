@@ -35,13 +35,21 @@ for (const d of tasks) {
   test(`${w} 방문 순서마다 필요한 구간이 모두 있고, 구간마다 1~sets 판의 서로 다른 묶음(MIN_CARDS~CARDS 장, 대부분 CARDS 장)`, async () => {
     const ids = d.goals.map((g) => g.id), { spec } = await loadTask(d.id);
     assert.deepEqual(ids, spec.goals.map((g) => g.id));   // 목록이 비어 아래 검사가 공허하게 통과하지 않게, 작업 정의의 목적지 목록과 대조
-    assert.equal(Object.keys(d.segments).length, ids.length * ids.length);   // 출발 위치에서 ids.length 개 + 목적지끼리 방향별
+    const expected = d.workflow?.type === 'pickup-drop-return'
+      ? [`start>${d.workflow.drop}`, ...d.goals.filter((g) => g.selectable !== false).flatMap((g) => [`start>${g.id}`, `${g.id}>${d.workflow.drop}`])]
+      : ['start', ...ids].flatMap((from) => ids.filter((to) => from !== to).map((to) => `${from}>${to}`));
+    assert.deepEqual(Object.keys(d.segments).sort(), [...expected].sort());
     assert.equal(d.cards, CARDS);
     assert.ok(Number.isInteger(d.sets) && d.sets >= 1);
-    for (const from of ['start', ...ids]) for (const to of ids) if (from !== to) assert.ok(d.segments[`${from}>${to}`]?.sets.length >= 1, `${from}>${to}`);
+    for (const key of expected) assert.ok(d.segments[key] && (d.segments[key].automatic || d.segments[key].sets.length >= 1), key);
     for (const [key, g] of groups) {
       const cardIds = g.cards.map((c) => c.id);
       assert.equal(new Set(cardIds).size, cardIds.length, `${key} duplicate card ids`);
+      if (g.automatic) {
+        assert.equal(g.cards.length, 1, `${key} automatic path count`);
+        assert.equal(g.sets.length, 0, `${key} automatic path must not expose card sets`);
+        continue;
+      }
       assert.ok(g.sets.length >= 1 && g.sets.length <= d.sets, key);
       assert.equal(new Set(g.sets.map((s) => [...s].sort().join())).size, g.sets.length, `${key} identical sets`);
       for (const s of g.sets) assert.ok(s.length >= MIN_CARDS && s.length <= CARDS && new Set(s).size === s.length && s.every((id) => cardIds.includes(id)), key);

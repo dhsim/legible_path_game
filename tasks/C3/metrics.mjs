@@ -25,7 +25,37 @@ export function outOfViewTime(c, eye = EYE, facing = FACING) {
   return s;
 }
 
+// 식기를 든 구간의 툴 끝 최대 가속도. 급격한 방향·속도 변화가 적은 경로를 구분하는 운반 안정성 지표다.
+export function peakItemAcc(c) {
+  let peak = 0;
+  const [begin, end] = c.moving;
+  for (let i = begin + 1; i < end; i++) {
+    const dt0 = c.t[i] - c.t[i - 1], dt1 = c.t[i + 1] - c.t[i];
+    if (dt0 <= 0 || dt1 <= 0) continue;
+    const v0 = c.tip[i].map((x, k) => (x - c.tip[i - 1][k]) / dt0);
+    const v1 = c.tip[i + 1].map((x, k) => (x - c.tip[i][k]) / dt1);
+    const dt = (dt0 + dt1) / 2;
+    peak = Math.max(peak, Math.hypot(...v1.map((x, k) => (x - v0[k]) / dt)));
+  }
+  return peak;
+}
+
 export default {
+  C3_item_acc: {
+    key: 'C3_item_acc', label: { ko: '식기 최대 가속도', en: 'Peak item acceleration' }, unit: { ko: 'm/s²', en: 'm/s²' },
+    better: 'asc', decimals: 1, minDiff: 0.1, total: 'max',
+    compute: (c) => peakItemAcc(c),
+    text: {
+      ko: { note: '식기 최대 가속도: 식기를 들고 수거함으로 옮기는 동안 툴 끝의 가속도가 가장 컸던 값. 값이 작을수록 움직임이 덜 급격합니다.',
+        ask: '식기를 가장 부드럽게 옮기는 경로는?', best: '식기 최대 가속도가 가장 낮은 길', bar: '부드러운 운반',
+        type: '안정 운반형', line: '이번에는 식기를 덜 급격하게 움직이는 경로를 자주 골랐어요', title: '차분한 테이블 정리',
+        about: ['카드 숫자 가운데 식기 최대 가속도가 낮은 쪽을 고른 정도가 가장 컸어요.', '이 점수는 구간마다 고른 카드가 식기 최대 가속도에서 몇 등이었는지를 평균한 값이에요.'] },
+      en: { note: 'Peak item acceleration: the largest tool-tip acceleration while carrying an item to the collection bin. Lower values mean less abrupt motion.',
+        ask: 'Which route carries the item most smoothly?', best: 'the route with the lowest peak item acceleration', bar: 'Smooth carrying',
+        type: 'Stable carrier', line: 'This time, you often chose routes that moved the item less abruptly.', title: 'The Steady Table Clearer',
+        about: ['Of the card numbers, you leaned most toward lower peak item acceleration.', 'This score averages how your chosen card ranked on peak item acceleration in each segment.'] },
+    },
+  },
   // 작업자 시야 안에서 다가온 툴(end effector)이 시야 밖보다 피부 전도(스트레스 지표)가 낮았다는 연구를 따라, 툴이 손님 시야 밖에 있던 시간을 보여 준다.
   // ref: Lu et al. 2022, Proc. HFES 66(1):537-541, 'end effector approaching within workers view ... led to a significantly lower skin conductance',
   //      https://par.nsf.gov/servlets/purl/10417872

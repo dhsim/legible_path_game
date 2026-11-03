@@ -128,8 +128,8 @@ export default {
   id: 'C4',
   name: { ko: '침대에 약 가져다주기', en: 'Medicine to the bed' },
   intro: {
-    ko: '침대 옆 탁자 위 로봇이 약 칸 두 곳(약1, 약2), 물컵(컵), 안경집(안경)에서 물건을 집고, 침대에 반쯤 앉은 사람의 손바닥(손) 위로 가져갑니다. 물건을 들고 내리는 10cm 직선은 모든 경로가 같고, 그 사이를 옮기는 길만 다릅니다.',
-    en: 'The robot on the bedside table picks things up from two pill slots (p1, p2), a water cup (cup) and a glasses case (gls), and brings them over the palm of a person half-sitting in bed (hnd). The 10 cm straight lift at each spot is the same for every route; only the way between spots differs.',
+    ko: '침대 옆 탁자의 기준 자세에서 약, 물컵 또는 안경집까지 가는 경로를 고릅니다. 물건에 도착하면 로봇이 자동으로 사람의 손에 건네고 탁자 위 기준 자세로 돌아옵니다. 카드의 수치와 경로 비교는 선택한 물건까지 가는 구간만 반영합니다.',
+    en: 'Choose the route from the bedside reference pose to medicine, the cup, or the glasses case. After reaching the item, the robot automatically hands it to the person and returns to its table-side reference pose. The cards compare only the route to the selected item.',
   },
   robot: 'm0609',
   base: { surface: [TABLE.sx, TABLE.sy] },
@@ -144,8 +144,9 @@ export default {
     { id: 'P2', name: { ko: '약2', en: 'p2' }, pos: [0.27, 0.05, GRASP_Z], dir: DOWN, approach: LIFT },
     { id: 'CUP', name: { ko: '컵', en: 'cup' }, pos: [0.39, 0.08, GRASP_Z], dir: DOWN, approach: LIFT },
     { id: 'GLS', name: { ko: '안경', en: 'gls' }, pos: [0.39, -0.12, GRASP_Z], dir: DOWN, approach: LIFT },
-    { id: 'HAND', name: { ko: '손', en: 'hnd' }, pos: r3(HANDOFF), dir: DOWN, approach: LIFT },
+    { id: 'HAND', name: { ko: '손', en: 'hnd' }, pos: r3(HANDOFF), dir: DOWN, approach: LIFT, selectable: false },
   ],
+  workflow: { type: 'pickup-drop-return', drop: 'HAND' },
   practice: 'shelf',
   metrics: ['time_s', 'C4_head_cm', 'C4_head_approach_cms'],
   demo: ['P1', 'HAND'],   // 소개 애니메이션: 약을 집어 손으로 가져가는 이 작업의 중심 동작

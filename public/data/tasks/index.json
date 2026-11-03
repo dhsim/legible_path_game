@@ -14,7 +14,7 @@
    "id": "C2",
    "file": "C2.json",
    "version": "m0609-4",
-   "hash": "78809af1c5a0fe2607131043b78109d9aff55d8e83f63cfda33af5086c7145b8",
+   "hash": "552d79a597e5c2654fd725d20664d90e76b99b77d3d69a800c4207193efdc60d",
    "name": {
     "ko": "가득 찬 컵 나르기",
     "en": "Carrying a full cup"
@@ -24,7 +24,7 @@
    "id": "C3",
    "file": "C3.json",
    "version": "m0609-4",
-   "hash": "3beba26eca323744f5118856bd1a81ce3aa1c11af7731987454bcabd92170a76",
+   "hash": "61bc2ef8718df4837d0763421f6792a15a1bdf9a41d589cb3da1a62b1612ac7f",
    "name": {
     "ko": "카페 테이블 치우기",
     "en": "Clearing a café table"
@@ -34,7 +34,7 @@
    "id": "C4",
    "file": "C4.json",
    "version": "m0609-4",
-   "hash": "4c1d166a6acd16642a299a627d76705ba23ae20ba1d33c9a8f8a30d020bb966e",
+   "hash": "7084a7dac5fadfcab95f7d8eba1b827e8369f9f5cc91a666274d00b812f68d6a",
    "name": {
     "ko": "침대에 약 가져다주기",
     "en": "Medicine to the bed"
