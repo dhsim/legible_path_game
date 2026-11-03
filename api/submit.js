@@ -5,15 +5,23 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { appendSheetRow, readJson, sheetConfigured } from './_shared.js';
-import { validateSubmission, pickSubmission, submissionRow } from '../lib/validate.js';
+import { validateSubmission, pickSubmission, submissionRow, CELL_MAX } from '../lib/validate.js';
 
-const paths = JSON.parse(readFileSync(new URL('../public/data/paths.json', import.meta.url), 'utf8'));
+// 작업 데이터 파일 전부(작업 목록 index.json 에 있는 것). 파일 이름이 실행 중에 정해져 배포 함수에 이 폴더가 들어가도록 vercel.json 의 includeFiles 에 적어 둠
+// ref: https://vercel.com/docs/project-configuration/vercel-json (functions.includeFiles: 함수에 넣을 파일 glob)
+const DIR = new URL('../public/data/tasks/', import.meta.url);
+const read = (f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8'));
+export const DATAS = Object.fromEntries(read('index.json').tasks.map((t) => [t.id, read(t.file)]));
 
+// 요청 크기 한도(UTF-8 바이트): 시트 두 칸(payload_1, payload_2)에 들어가는 글자 수. 검사를 통과하는 가장 큰 응답(등록된 작업 중 어느 두 작업이든 × 목적지 5곳, 문항별 시간,
+// 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개, 글자 칸은 JSON 에서 가장 길어지는 글자로, 가장 긴 참가자 정보와 게임 전 척도 문항 13개)가 88,664 바이트(C2,C3)라 그보다 크고,
+// 이보다 큰 응답은 어차피 시트에 다 들어가지 않는다. 측정: test/api.test.js '가장 큰 응답' (node --test test/api.test.js)
+export const MAX_BODY = 2 * CELL_MAX;
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method not allowed' });
-  const { body: p, status, error } = readJson(req, 50_000);
+  const { body: p, status, error } = readJson(req, MAX_BODY);
   if (status) return res.status(status).json({ ok: false, error });
-  const errors = validateSubmission(p, paths);
+  const errors = validateSubmission(p, DATAS);
   if (errors.length) return res.status(400).json({ ok: false, errors });
   if (!sheetConfigured()) return res.status(500).json({ ok: false, error: 'server not configured' });
 

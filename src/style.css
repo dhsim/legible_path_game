@@ -5,16 +5,19 @@ body { margin: 0; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", 
 #view canvas { display: block; touch-action: none; }
 .views { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; }
 .views button { font-size: 12px; padding: 6px 8px; border-radius: 8px; opacity: 0.9; }
-#panel { padding: 16px 16px 40px; max-width: 640px; margin: 0 auto; }
+.views .pause-motion { background: #fff7e8; border-color: #d9a552; font-weight: 700; }
+.views .pause-motion:disabled { display: none; }
+#panel { padding: 18px 18px 44px; max-width: 640px; margin: 0 auto; }
 .lang { display: flex; justify-content: flex-end; gap: 6px; }
 .lang button { font-size: 14px; padding: 6px 12px; }
 .lang button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-h1 { font-size: 20px; margin: 4px 0 8px; }
-h2 { font-size: 17px; margin: 4px 0 8px; }
-p, li { line-height: 1.5; }
-.muted { color: var(--muted); font-size: 14px; }
-label { display: block; margin: 12px 0 4px; font-weight: 600; }
-input[type=text], select, textarea { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+h1 { font-size: 24px; line-height: 1.3; letter-spacing: -0.025em; margin: 6px 0 10px; }
+h2 { font-size: 20px; line-height: 1.35; letter-spacing: -0.02em; margin: 6px 0 10px; }
+p, li { line-height: 1.65; }
+.intro-copy { margin: 0 0 16px; font-size: 16px; line-height: 1.65; color: #343b47; word-break: keep-all; overflow-wrap: break-word; }
+.muted { color: var(--muted); font-size: 14px; line-height: 1.6; }
+label { display: block; margin: 18px 0 7px; font-size: 15px; line-height: 1.45; font-weight: 650; word-break: keep-all; }
+input[type=text], input[type=number], select, textarea { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 button { font-size: 16px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
 button.primary { background: var(--ink); color: #fff; border-color: var(--ink); width: 100%; margin-top: 16px; }
 button:disabled { opacity: 0.4; }
@@ -25,20 +28,43 @@ button:disabled { opacity: 0.4; }
 .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; font-size: 14px; }
 .nums b { display: block; font-size: 18px; }
 .likert { display: flex; gap: 6px; }
-.likert label { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 0; margin: 0; font-weight: 400; }
-.likert input { display: none; }
+.likert label { position: relative; flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 0; margin: 0; font-weight: 400; }
+/* 라디오는 보이지 않게만 하고 키보드로 고를 수 있게 둔다(display: none 이면 Tab 으로 갈 수 없음). 포커스는 글자에 테두리로 보인다
+   ref: WCAG 2.1 SC 2.1.1 Keyboard https://www.w3.org/WAI/WCAG21/Understanding/keyboard.html , SC 2.4.7 Focus Visible https://www.w3.org/WAI/WCAG21/Understanding/focus-visible.html */
+.likert input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.likert input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .likert input:checked + span { font-weight: 700; color: var(--accent); }
 .likert .na { flex: 2; font-size: 13px; }   /* 답하지 않음 */
+/* 게임 전 척도: 단계마다 이름을 붙인 같은 너비 칸 한 줄(--n 칸), 답하지 않음은 다음 줄. 칸보다 긴 단어는 글자 단위로라도 나눠 칸을 넘지 않게 한다 */
+.likert.labeled { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
+.likert.labeled label { font-size: 11px; line-height: 1.25; padding: 6px 1px; word-break: keep-all; overflow-wrap: anywhere; }
+.likert.labeled .na { grid-column: 1 / -1; }
+.years { display: flex; align-items: center; gap: 8px; }
+.years input { flex: 1; }
 .card.static { cursor: default; }   /* 확인 문제 화면의 카드(누를 수 없음) */
-.choice { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 6px 0; font-weight: 400; }
+.choice { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 8px 0; font-size: 15px; line-height: 1.55; font-weight: 400; background: #fff; }
 .bar { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); }
 .result h1 small { font-size: 15px; font-weight: 600; color: var(--muted); }
 .result h3 { font-size: 16px; margin: 20px 0 6px; }
 .result ul { padding-left: 18px; }
 .note { font-size: 13px; color: var(--muted); border-left: 3px solid var(--line); padding-left: 8px; }
+.study-info { margin: 10px 0 16px; border: 1px solid var(--line); border-radius: 10px; background: #f7f9fc; }
+.study-info summary { padding: 11px 13px; cursor: pointer; font-weight: 650; color: #334155; }
+.study-info .note { margin: 0; padding: 11px 13px; border: 0; border-top: 1px solid var(--line); }
+.camera-tip { margin: 12px 0; font-size: 14px; line-height: 1.55; background: #eef5ff; border: 1px solid #c8d9f1; border-radius: 10px; padding: 11px 13px; word-break: keep-all; }
+.motion-warning { color: #7a3e00; background: #fff4df; border: 1px solid #e7bd78; border-radius: 9px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+.debrief { padding: 2px 12px; border-left: 3px solid #5b78a6; background: #f3f6fb; color: #394150; }
+.debrief p { margin: 10px 0; font-size: 14px; line-height: 1.6; }
 .error { color: #b3261e; }
 /* 낮은 화면(휴대폰 가로)에서는 장면을 줄이고 고정을 풀어 조작 영역을 남긴다 */
 @media (max-height: 520px) {
   #view { position: relative; height: 45vh; min-height: 0; }
+}
+@media (max-width: 480px) {
+  #panel { padding: 16px 16px 36px; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 19px; }
+  .intro-copy { font-size: 15.5px; }
+  button { min-height: 46px; }
 }

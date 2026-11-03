@@ -45,11 +45,14 @@ async function getToken() {
 }
 
 // tab 맨 아래에 행 하나를 붙인다. RAW 라서 '=' 로 시작하는 글도 수식이 아니라 글자로 저장된다.
+// 돌려주는 값: 시트 API 응답(AppendValuesResponse). updates.updatedRange 가 붙인 행의 A1 주소(예: 'sessions!A7:L7')
+// ref: https://developers.google.com/workspace/sheets/api/reference/rest/v4/UpdateValuesResponse
 async function appendRow(tab, row) {
   const range = encodeURIComponent(`${tab}!A1`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${process.env.GOOGLE_SHEET_ID}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
   const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${await getToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ values: [row] }) });
   if (!r.ok) throw new Error(`append to ${tab} failed: ${r.status}`);
+  return r.json();
 }
 
 let store = { appendRow };

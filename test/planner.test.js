@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { timing, reduce, check, ik, endpoint, goalSpec, R_POST } from '../scripts/make_paths.mjs';
+import { timing, reduce, check, ik, endpoint, measure, useTask, MARGIN } from '../scripts/make_paths.mjs';
 import { VEL } from '../lib/robot.js';
+import { loadTask } from '../tasks/index.mjs';
+import { R_POST } from '../tasks/shelf/scene.mjs';
+
+const shelf = await loadTask('shelf');
+useTask(shelf.spec, shelf.metrics);
+const goalSpec = shelf.spec.goals;
 
 const A = [0, 0.3, 1.2, 0, 0.6, 0];
 const near = (a, b, tol = 2e-3) => Math.abs(a - b) < tol;
@@ -42,4 +48,38 @@ test('충돌 검사는 툴 끝이 기둥 속에 들어간 자세를 거부함', 
   assert.ok(q, 'IK should reach the post');
   assert.equal(check(q).ok, false);
   assert.ok(check(q).clear < 0);
+});
+
+test('사람 모형은 장애물처럼 피해야 하는 제약: 툴 끝에 사람 구가 있으면 거부하고, 떨어져 있으면 그 거리를 잼', () => {
+  const q = endpoint(goalSpec[0], goalSpec[0].id).q, tip = goalSpec[0].pos;
+  try {
+    useTask({ ...shelf.spec, people: [{ parts: [{ c: tip, r: 0.05 }] }] }, shelf.metrics);
+    const c = check(q);
+    assert.equal(c.ok, false);
+    assert.ok(c.person < 0, String(c.person));
+    useTask({ ...shelf.spec, people: [{ parts: [{ a: [tip[0], tip[1], tip[2] + 0.5], b: [tip[0], tip[1], tip[2] + 0.9], r: 0.05 }] }] }, shelf.metrics);
+    const far = check(q);
+    assert.ok(far.person > 0 && far.person < 0.5, String(far.person));
+    assert.equal(check(q).clear, far.clear);   // 장애물 거리는 사람과 따로 잼
+  } finally { useTask(shelf.spec, shelf.metrics); }
+  assert.equal(check(q).person, Infinity);
+});
+
+test('사람이 있는 장면에서 경로 하나를 재면 사람 지표 셋이 나오고, 조밀한 재생 점에서 따로 잰 값과 맞음', () => {
+  // 연습 두 점(틀 안쪽) 사이 관절 보간. 사람은 로봇 뒤쪽 틀이 없는 곳에 선 캡슐+머리
+  const person = { parts: [{ a: [-0.75, 0, 0.1], b: [-0.75, 0, 1.2], r: 0.15 }, { c: [-0.75, 0, 1.45], r: 0.11 }] };
+  try {
+    useTask({ ...shelf.spec, people: [person], metrics: ['time_s', 'person_cm', 'approach_cms', 'tilt_deg'] }, shelf.metrics);
+    const A = endpoint(shelf.spec.practice.from, 'a'), B = endpoint(shelf.spec.practice.to, 'b');
+    const m = measure([A.q, B.q], [0, 1]);
+    assert.ok(m, 'path should be collision-free');
+    const { person_cm, approach_cms, tilt_deg, time_s } = m.values;
+    assert.ok(person_cm >= MARGIN * 100 && person_cm < 200, String(person_cm));
+    assert.ok(approach_cms >= 0 && approach_cms < 500, String(approach_cms));
+    assert.ok(tilt_deg >= 0 && tilt_deg <= 180, String(tilt_deg));
+    assert.ok(Math.abs(time_s - m.t[m.t.length - 1]) < 1e-3);
+    // 충돌 검사 점(더 촘촘함)의 최솟값은 조밀한 재생 점에서 잰 최솟값보다 크지 않고, 차이는 1cm 안
+    const { dense } = timing(m.q), denseMin = Math.min(...dense.map((q) => check(q).person)) * 100;
+    assert.ok(person_cm <= denseMin + 1e-9 && denseMin - person_cm < 1, `${person_cm} vs ${denseMin}`);
+  } finally { useTask(shelf.spec, shelf.metrics); }
 });

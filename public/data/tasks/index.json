@@ -1,0 +1,74 @@
+{
+ "tasks": [
+  {
+   "id": "C1",
+   "file": "C1.json",
+   "version": "m0609-4",
+   "hash": "2632769e3aab0dac87eb8fce410b7bbc6712c4c28a978039cbcbd6336c218e31",
+   "name": {
+    "ko": "칼 건네기",
+    "en": "Knife hand-over"
+   }
+  },
+  {
+   "id": "C2",
+   "file": "C2.json",
+   "version": "m0609-4",
+   "hash": "552d79a597e5c2654fd725d20664d90e76b99b77d3d69a800c4207193efdc60d",
+   "name": {
+    "ko": "가득 찬 컵 나르기",
+    "en": "Carrying a full cup"
+   }
+  },
+  {
+   "id": "C3",
+   "file": "C3.json",
+   "version": "m0609-4",
+   "hash": "61bc2ef8718df4837d0763421f6792a15a1bdf9a41d589cb3da1a62b1612ac7f",
+   "name": {
+    "ko": "카페 테이블 치우기",
+    "en": "Clearing a café table"
+   }
+  },
+  {
+   "id": "C4",
+   "file": "C4.json",
+   "version": "m0609-4",
+   "hash": "7084a7dac5fadfcab95f7d8eba1b827e8369f9f5cc91a666274d00b812f68d6a",
+   "name": {
+    "ko": "침대에 약 가져다주기",
+    "en": "Medicine to the bed"
+   }
+  },
+  {
+   "id": "T1",
+   "file": "T1.json",
+   "version": "m0609-4",
+   "hash": "6f453a685836698a0c82325397541a5c87df13a5f4d9b8be04873c25b9dc266c",
+   "name": {
+    "ko": "방 정리",
+    "en": "Tidying a room"
+   }
+  },
+  {
+   "id": "T2",
+   "file": "T2.json",
+   "version": "m0609-4",
+   "hash": "af745a4a9ccadb41ca23e1f8f04df5843c23f75758bc0b42bffca87406034d45",
+   "name": {
+    "ko": "용접 셀",
+    "en": "Welding cell"
+   }
+  },
+  {
+   "id": "shelf",
+   "file": "shelf.json",
+   "version": "m0609-4",
+   "hash": "02cdb6f42323525dc280300a5f71a0b4f723b643fc52d6832f2d28e51daeffba",
+   "name": {
+    "ko": "선반 칸",
+    "en": "Shelf bays"
+   }
+  }
+ ]
+}
