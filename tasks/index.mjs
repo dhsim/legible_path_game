@@ -35,6 +35,7 @@ import { existsSync } from 'node:fs';
 
 export const TASKS = {
   shelf: () => import('./shelf/scene.mjs'),
+  C1: () => import('./C1/scene.mjs'),
   C4: () => import('./C4/scene.mjs'),
 };
 
