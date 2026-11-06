@@ -58,7 +58,7 @@ const withTimes = (p) => ({ ...p,
     span('survey', p.timestamps.survey_shown, p.timestamps.survey_submit), ...(p.practice.check ? [span('check', p.practice.check.t_shown, p.practice.check.t_answer)] : [])],
   q_times: { age_range: { t_first: p.timestamps.start - 400, t_last: p.timestamps.start - 300, ms: 200 }, clarity: { t_first: p.timestamps.survey_shown + 100, t_last: p.timestamps.survey_shown + 900, ms: 900 } },
 });
-// 지금 등록된 작업은 shelf 뿐이라 화면처럼 shelf 한 작업을 시험 응답으로 한다
+// 시험 응답(is_test)은 본 실험 작업이 아닌 등록 작업도 되므로, 연습 작업 shelf 한 작업으로 만든다
 function validSubmission() {
   return withTimes({ submission_id: 'sub-db', browser_id: 'br', session_id: 'se', age_range: '19~29세', major: '공학', academic_status: '학부 3학년', robot_exp_years: null, robot_use_freq: '전혀 없음',
     ati: { ati_01: 6, ati_02: 6, ati_03: 1, ati_04: 6, ati_05: 6, attn_01: 3, ati_06: 1, ati_07: 6, ati_08: 1, ati_09: 6, t_shown: T - 9900, t_submit: T - 9600 },
