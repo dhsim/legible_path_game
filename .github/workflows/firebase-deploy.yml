@@ -1,6 +1,8 @@
 # Firebase 배포.
 #   main 에 push: 테스트와 빌드 후 화면(Hosting, dist/)과 저장 서버(Cloud Functions, functions/)를 함께 배포한다.
-#   PR: 화면만 미리보기 채널에 올리고 PR 에 주소를 단다(미리보기의 /api 는 실제 배포된 함수로 간다. 시험할 때는 ?test=1).
+#   main 이 아닌 브랜치에 push: 화면만 브랜치 이름의 미리보기 채널(30일)에 올린다. 주소는 실행 요약(Summary)에 남는다.
+#   PR: 화면만 미리보기 채널에 올리고 PR 에 주소를 단다.
+#   미리보기의 /api 는 main 에서 배포한 실제 함수로 가므로, 미리보기 빌드는 저장하지 않는 시험 모드(VITE_DRY_RUN=1, src/main.js)로 만든다.
 # 저장소 설정(Settings > Secrets and variables > Actions)에 아래가 있어야 돈다. FIREBASE_PROJECT_ID 변수가 없으면 건너뛴다.
 #   비밀 값 FIREBASE_SERVICE_ACCOUNT: 배포용 서비스 계정 JSON 키 전체
 #   변수 FIREBASE_PROJECT_ID: Firebase 프로젝트 ID / 변수 GOOGLE_SHEET_ID: 응답을 받을 스프레드시트 ID
@@ -11,7 +13,7 @@ name: firebase-deploy
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 permissions:
@@ -23,7 +25,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ github.event_name == 'push' && vars.FIREBASE_PROJECT_ID != '' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FIREBASE_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -51,8 +53,8 @@ jobs:
           PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
 
   preview:
-    # 다른 사람의 fork 에서 온 PR 에는 비밀 값이 없으므로 같은 저장소의 PR 만
-    if: ${{ github.event_name == 'pull_request' && vars.FIREBASE_PROJECT_ID != '' && github.event.pull_request.head.repo.full_name == github.repository }}
+    # main 이 아닌 브랜치의 push, 같은 저장소의 PR 만(다른 사람의 fork 에서 온 PR 에는 비밀 값이 없음)
+    if: ${{ vars.FIREBASE_PROJECT_ID != '' && ((github.event_name == 'push' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,9 +68,29 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_DRY_RUN: '1'
+      # 채널 이름: push 는 브랜치 이름(feat/ 뺌, 소문자·숫자·- 만, 30자. 주소 앞부분이 63자를 넘지 않게), PR 은 비워 두면 action 이 PR 번호로 정함
+      - name: channel id
+        id: ch
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          id=$(printf '%s' "${GITHUB_REF_NAME#feat/}" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9]/-/g' | cut -c1-30 | sed 's/^-*//; s/-*$//')
+          # 빈 이름과 live(실제 운영 채널)는 받지 않는다
+          [ -n "$id" ] && [ "$id" != live ] || { echo "cannot use channel id '$id' from $GITHUB_REF_NAME"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
       - uses: FirebaseExtended/action-hosting-deploy@v0
+        id: deploy
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           projectId: ${{ vars.FIREBASE_PROJECT_ID }}
-          expires: 7d
+          channelId: ${{ steps.ch.outputs.id }}
+          expires: 30d
+      - name: preview url
+        run: |
+          echo "preview: $URLS (expires $EXPIRE)"
+          printf '미리보기 주소: %s\n\n만료: %s\n' "$URLS" "$EXPIRE" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          URLS: ${{ steps.deploy.outputs.urls }}
+          EXPIRE: ${{ steps.deploy.outputs.expire_time }}

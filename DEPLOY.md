@@ -2,7 +2,7 @@
 
 화면은 **Firebase Hosting**, 응답 저장은 **Cloud Functions(2세대)** 가 맡습니다. Hosting 이 `/api/start`, `/api/submit` 요청을 함수 `apiStart`, `apiSubmit`(서울 리전 `asia-northeast3`)으로 넘기고, 함수는 기존 `api/` 코드 그대로 응답을 검사한 뒤 Google 스프레드시트에 한 행씩 붙입니다. 함수는 **자기 실행 서비스 계정**으로 시트에 쓰므로 시트 키(JSON)는 필요 없습니다. 시트를 그 계정 이메일에 공유만 하면 됩니다.
 
-main 에 push 하면 GitHub Actions(`.github/workflows/firebase-deploy.yml`)가 테스트, 빌드 후 Hosting 과 Functions 를 같이 배포합니다. PR 에는 화면 미리보기 주소가 달립니다.
+main 에 push 하면 GitHub Actions(`.github/workflows/firebase-deploy.yml`)가 테스트, 빌드 후 Hosting 과 Functions 를 같이 배포합니다. main 이 아닌 브랜치에 push 하면 그 브랜치 이름의 미리보기 주소(30일, 실행 요약에 표시)에 화면만 올라가고, 저장하지 않는 시험 모드로 빌드됩니다. PR 에는 화면 미리보기 주소가 달립니다.
 
 > Cloud Functions 는 **Blaze(종량제) 요금제**에서만 배포됩니다. 이 정도 사용량(참가자 수백 명)은 무료 사용량 안이라 보통 0원이지만, 카드 등록이 필요합니다. 예산 알림(예: 1,000원)을 걸어 두세요.
 
@@ -59,7 +59,7 @@ JSON 은 1:1 로만 보내고, 등록이 끝나면 양쪽 모두 파일과 메�
 
 1. main 에 머지되면 저장소 Actions 탭에서 `firebase-deploy` 가 초록색인지 봅니다.
 2. `https://<프로젝트 ID>.web.app/?test=1` 을 휴대폰으로 열고 끝까지 한 판 합니다.
-3. 시트 `sessions` 에 한 행, `submissions` 에 한 행이 생기고 `is_test` 가 TRUE 인지, `ms_intro`, `ms_route_1`, `ms_survey` 같은 시간 열이 채워졌는지 봅니다.
+3. 시트 `sessions` 에 한 행, `submissions` 에 한 행이 생기고 `is_test` 가 TRUE 인지, `ms_intro`, `ms_task1_route_1`, `ms_survey` 같은 시간 열이 채워졌는지 봅니다.
 4. 저장이 안 되면 [Cloud Run 로그](https://console.cloud.google.com/run)에서 `apisubmit` 로그를 봅니다.
    - `append to submissions failed: 403`: 시트를 compute 계정에 편집자로 공유했는지, Sheets API 를 켰는지
    - `server not configured`: `GOOGLE_SHEET_ID` 변수(로컬은 `functions/.env`)
@@ -67,5 +67,5 @@ JSON 은 1:1 로만 보내고, 등록이 끝나면 양쪽 모두 파일과 메�
 
 ## 시간 측정 열
 
-화면마다 `ms_<화면>`(걸린 ms), `t_<화면>_start`, `t_<화면>_end`(epoch ms) 세 열이 있습니다. 화면은 `intro`(시작 화면), `practice`(연습), `goal_1`~`goal_10`(목적지 정하기), `route_1`~`route_10`(구간 경로 고르기), `survey`(설문), `check`(확인 문제, 숫자 보이는 조건만) 입니다.
-질문마다 `ms_q_<질문>`(화면이 열린 뒤 마지막 답까지 ms), `t_q_<질문>_first`, `t_q_<질문>_last` 가 있습니다. 질문은 `nickname, age_range, robot_exp, consent, path_reason, order_reason, look_at, clarity, security, frustration, free_text, fastest, least_motion, farthest` 입니다. 탭을 가린 시간은 빼지 않았고 `hidden_ms` 열로 따로 봅니다.
+화면마다 `ms_<화면>`(걸린 ms), `t_<화면>_start`, `t_<화면>_end`(epoch ms) 세 열이 있습니다. 화면은 `intro`(시작 화면), `ati`, `ptt`(게임 전 척도), `practice`(연습), `task1_intro`, `task2_intro`(작업 소개), `task1_goal_1`~`task2_goal_5`(목적지 정하기), `task1_route_1`~`task2_route_5`(구간 경로 고르기), `survey`(설문), `check`(확인 문제, 숫자 보이는 조건만) 입니다. `task1`, `task2` 는 작업을 한 순서이고, 어떤 작업인지는 `task_order` 열에 있습니다.
+질문마다 `ms_q_<질문>`(화면이 열린 뒤 마지막 답까지 ms), `t_q_<질문>_first`, `t_q_<질문>_last` 가 있습니다. 질문은 `age_range, major, academic_status, robot_exp_years, robot_use_freq, consent`, 척도 문항(`ati_01`~`ati_09`, `attn_01`, `ptt_01`~`ptt_03`), `path_reason, order_reason, look_at, clarity, security, frustration, free_text, time_s, motion_cm, clearance_cm` 입니다(마지막 세 개는 확인 문제의 연습 카드 지표). 탭을 가린 시간은 빼지 않았고 `hidden_ms` 열로 따로 봅니다.
