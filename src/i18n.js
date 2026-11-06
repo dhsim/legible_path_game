@@ -27,7 +27,7 @@ export const TYPES = {
 export const STR = {
   ko: {
     title: '로봇 경로 고르기',
-    intro: (t, n, m) => `로봇 팔이 갈 다음 목적지를 화면에서 눌러 정하고, 그곳까지 어떤 경로로 갈지 골라 주세요. 작업 ${t}개에서 목적지 ${n}곳씩을 모두 들르면 끝납니다. 약 ${m}분 걸립니다.`,
+    intro: (t, n, m) => `로봇 팔이 갈 다음 목적지를 화면에서 눌러 정하고, 그곳까지 어떤 경로로 갈지 골라 주세요. 약 ${m}분 걸립니다.`,
     note: '로봇이 움직일 경로를 고를 때 사람들이 이동 시간, 움직임, 장애물이나 사람과의 거리 같은 것 중 무엇을 중요하게 보는지 알아보는 연구입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 나이대, 전공 계열, 학적, 로봇 경험(기간과 빈도), 게임 전에 묻는 기술과 자동화에 대한 문항의 답, 고른 경로와 답, 단계별 시각, 화면 크기와 브라우저 종류, 이 브라우저에 만든 무작위 번호를 저장합니다. 시작하면 끝까지 하지 않아도 시작했다는 기록이 남습니다. IP 주소는 저장하지 않습니다. 이름이나 연락처는 쓰지 마세요.',
     consent: '만 19세 이상이며, 위 안내를 읽고 참여에 동의합니다.',
     errConsent: '참여하려면 동의란에 표시해 주세요.',
@@ -72,7 +72,7 @@ export const STR = {
     playLimit: '재생을 많이 해서 더는 재생하지 않아요. 카드를 눌러 고른 뒤 결정해 주세요.',
     practiceTitle: '연습', practiceSub: '조작에 익숙해지기 위한 연습입니다. 이 선택은 결과에 들어가지 않습니다.',
     preparing: '다음 작업을 준비하는 중…',
-    taskTitle: (i, n, name) => `작업 ${i} / ${n}: ${name}`,
+    taskTitle: (i, n, name) => `작업 ${i}: ${name}`,   // 참가자에게 전체 작업 수는 알리지 않음(owner 결정 2026-11-06)
     introHint: '위 화면에서 로봇이 이 작업을 하는 모습을 보여 줍니다. 다 읽었으면 시작해 주세요.',
     introGo: '이 작업 시작',
     goalTitle: (i, n) => `다음 목적지 고르기 (${i} / ${n})`,
@@ -118,7 +118,7 @@ export const STR = {
   },
   en: {
     title: 'Pick a Robot Route',
-    intro: (t, n, m) => `Tap the robot arm's next goal in the scene to set it, then choose the route it takes to get there. There are ${t} tasks, and each ends when all ${n} of its goals have been visited. It takes about ${m} minutes.`,
+    intro: (t, n, m) => `Tap the robot arm's next goal in the scene to set it, then choose the route it takes to get there. It takes about ${m} minutes.`,
     note: 'This study looks at what people care about most, such as travel time, motion, or distance from obstacles or people, when choosing the route a robot will take. Taking part is voluntary, and you can stop at any time. We save your age group, field of study, academic status, robot experience (how long and how often), your answers to the questions about technology and automation before the game, the routes and answers you choose, the time of each step, your screen size and browser type, and a random number created in this browser. Once you start, a record that you started is kept even if you do not finish. IP addresses are not saved. Please do not enter your name or contact details.',
     consent: 'I am 19 or older, I have read the information above, and I agree to take part.',
     errConsent: 'Please check the consent box to take part.',
@@ -163,7 +163,7 @@ export const STR = {
     playLimit: 'You have replayed many times, so playback is now off. Tap a card to select it, then confirm.',
     practiceTitle: 'Practice', practiceSub: 'A practice round to get used to the controls. This choice does not count toward your result.',
     preparing: 'Preparing the next task…',
-    taskTitle: (i, n, name) => `Task ${i} / ${n}: ${name}`,
+    taskTitle: (i, n, name) => `Task ${i}: ${name}`,
     introHint: 'The scene above shows the robot doing this task. Start when you have read this.',
     introGo: 'Start this task',
     goalTitle: (i, n) => `Choose the next goal (${i} / ${n})`,

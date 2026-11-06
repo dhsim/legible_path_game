@@ -41,3 +41,11 @@ test('게임 전 척도: 두 언어 모두 문항마다 글이 있고, 응답 �
     assert.ok(L.items[ATTN.key].includes(L.scales.ati.labels[ATTN.answer - 1]), `${l}: attention item must name answer ${ATTN.answer}`);
   }
 });
+
+// 참가자에게 전체 작업 수를 알리지 않음(owner 결정 2026-11-06): 눈에 띄는 수(7)를 넣어도 소개문과 작업 제목에 나오지 않아야 함
+test('소개문과 작업 제목에 전체 작업 수가 나오지 않음', () => {
+  for (const l of LANGS) {
+    assert.ok(!STR[l].intro(7, 5, 13).includes('7'), `${l} intro`);
+    assert.ok(!STR[l].taskTitle(1, 7, 'x').includes('7'), `${l} taskTitle`);
+  }
+});
