@@ -16,13 +16,13 @@ import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { parseArgs } from 'node:util';
-import { linkFrames, apply, LIMITS } from '../lib/robot.js';
+import { linkFrames, apply, LIMITS, VEL } from '../lib/robot.js';
 import { timeProfile } from '../lib/timing.js';
 import { CARDS, MIN_CARDS } from '../lib/config.js';
 import { METRICS, metricMeta, shownValue, beats as beatsBy } from '../lib/metrics.js';
 import { loadTask, TASKS } from '../tasks/index.mjs';
 
-export const VERSION = 'm0609-4';   // 4: 작업마다 데이터 파일, 작업의 지표 3개, 사람 제약, shelf 목적지 5곳
+export const VERSION = 'm0609-5';   // 4: 작업마다 데이터 파일, 작업의 지표 3개, 사람 제약, shelf 목적지 5곳. 5: 자연스러운 후보만, 카드마다 이유, 다듬기 탐색
 const deg = Math.PI / 180;
 // m. 로봇 표면(구 근사)과 장애물·사람 최소 여유. 사람에게도 같은 값을 쓴다: 화면에서 로봇과 사람 모형이 겹치지 않게 하는 자극 제약이지 안전 거리가 아니다
 // (거리 자체는 카드 숫자 person_cm 으로 보여 줌). 화면 메시 정점은 모두 충돌 구 안이라(test/robot.test.js, 가장 바깥 정점도 4.9mm 안쪽) 0 보다 크면 겹치지 않고,
@@ -233,6 +233,37 @@ function reduce(path, keep) {
 // ---------- 시간 배분: lib/timing.js (화면 재생과 같은 함수) ----------
 const timing = (Q) => timeProfile(Q);
 
+// ---------- 자연스러움(옮기기 구간) ----------
+// 화면에서 '왜 저렇게 가지?' 싶은 길을 거르는 값. 재생되는 촘촘한 경로(dense)의 옮기기 구간 [i0, i1] 으로 잰다.
+//   detour: 툴 끝 이동 길이 / 양 끝 직선거리(짧은 이동은 분모 최소 MIN_CHORD), joint: 관절 이동량 / 양 끝 관절 차이(관절마다 속도 한계로 나눠 시간처럼),
+//   back: 관절마다 (이동량 - 순변위) 중 최대(rad, 갔다가 되돌아오기), rise: 툴 끝 최고점 - 양 끝 중 높은 쪽(m), flip: 손목(J5) 특이점 가까이 가거나 팔꿈치(J3) 부호가 바뀜
+const MIN_CHORD = 0.15;   // m
+// 자연스러운 길의 기준(이 값을 넘으면 후보에서 뺀다). 안전 기준이 아니라 '보는 사람이 이상하다고 느끼지 않을' 경로의 시작값으로,
+// 구간마다 남는 후보 수와 영상 검토로 정했다. 작업마다 들어 올림 한도는 plan.rise_max 로 바꿀 수 있다
+const NATURAL = { detour: 1.8, joint: 1.8, back: 0.8, rise: 0.30 };
+const isNatural = (c) => c.nat.detour <= NATURAL.detour && c.nat.joint <= NATURAL.joint && c.nat.back <= NATURAL.back &&
+  c.nat.rise <= (TASK.plan?.rise_max ?? NATURAL.rise) && c.nat.flip === 0;
+// 카드의 이유: 자연스러운 후보 중 지표마다 가장 좋은 값에 가까운 것(가장 좋은 값의 10%, 시간은 0.2 s, 거리(클수록 좋음)는 1 cm,
+// 그 밖은 표시 최소 단위 중 큰 값 이내). 이유가 하나도 없는 후보는 카드로 쓰지 않는다(참가자가 '왜 이 길?'에 답할 수 없음)
+function withReasons(cands) {
+  const best = METRIC_LIST.map((m) => (m.better === 'asc' ? Math.min : Math.max)(...cands.map((c) => c.values[m.key])));
+  const tol = METRIC_LIST.map((m, k) => Math.max(Math.abs(best[k]) * 0.1, m.key === 'time_s' ? 0.2 : m.better === 'desc' ? 1 : 10 ** -m.decimals));
+  return cands.map((c) => ({ ...c, reason: METRIC_LIST.filter((m, k) => (m.better === 'asc' ? c.values[m.key] <= best[k] + tol[k] : c.values[m.key] >= best[k] - tol[k])).map((m) => m.key) }))
+    .filter((c) => c.reason.length);
+}
+function naturalness(dense, tip, i0, i1) {
+  const q = dense.slice(i0, i1 + 1), p = tip.slice(i0, i1 + 1), J = [0, 1, 2, 3, 4, 5];
+  const len = p.slice(1).reduce((s, x, i) => s + norm(sub(x, p[i])), 0), chord = norm(sub(p[p.length - 1], p[0]));
+  const move = J.map((j) => q.slice(1).reduce((s, x, i) => s + Math.abs(x[j] - q[i][j]), 0)), net = J.map((j) => Math.abs(q[q.length - 1][j] - q[0][j]));
+  const tsum = (v) => v.reduce((s, x, j) => s + x / VEL[j], 0);
+  const elbow = q.map((x) => Math.sign(x[2])).filter((v) => v !== 0);
+  return {
+    detour: round(len / Math.max(chord, MIN_CHORD), 3), joint: round(tsum(move) / Math.max(tsum(net), 0.2), 3),
+    back: round(Math.max(...J.map((j) => move[j] - net[j])), 3), rise: round(Math.max(...p.map((x) => x[2])) - Math.max(p[0][2], p[p.length - 1][2]), 3),
+    flip: (Math.min(...q.map((x) => x[4])) < 0.05 ? 1 : 0) + (new Set(elbow).size > 1 ? 1 : 0),
+  };
+}
+
 // ---------- 후보 하나 재기 ----------
 // path: 관절 자세 목록, common: [옮기기 시작 번호, 옮기기 끝 번호]. 저장 점으로 줄인 뒤 그 경로로 잰다.
 // 돌려주는 값: values = 작업 지표마다 잰 값(카드 단위, 반올림 전), clearAll = 공통 구간까지 포함한 장애물 최소 거리(m)
@@ -254,7 +285,7 @@ function measure(path, common) {
   };
   const values = Object.fromEntries(METRIC_LIST.map((m) => [m.key, m.compute(ctx)]));
   for (const [k, v] of Object.entries(values)) if (!Number.isFinite(v)) throw new Error(`metric ${k} is not finite (${v}); does the task need people?`);
-  return { q: points, t: t.map((x) => round(x, 3)), common: keepAt, values, clearAll };
+  return { q: points, t: t.map((x) => round(x, 3)), common: keepAt, values, clearAll, nat: naturalness(dense, ctx.tip, at[keepAt[0]], at[keepAt[1]]) };
 }
 
 // ---------- 옮기기 후보 ----------
@@ -424,8 +455,63 @@ function segment(A, B) {
   return cands;
 }
 
+// ---------- 옮기기 다듬기(구간마다 같은 결과가 나오는 국소 탐색) ----------
+// 격자 경유점은 대부분 크게 돌아가므로, 관절 보간 가운데 자세에 J1(옆으로 돌기)·J2(숙이기)·J3(팔꿈치)·J5(손목) 오프셋을 더한 경유점 하나로
+// 자연스러운 길을 찾는다. 오프셋 범위는 이동 크기에 맞춘다(양 끝 관절 차이의 최댓값 × SPAN, 최소 MIN_SPAN): 짧은 이동에 큰 오프셋을 주면 모두 크게 돌아감.
+// 1) 그 범위에서 SAMPLES 개를 고르게 뽑아 모두 잰다(많이 만들고 조건으로 고르기). 2) 목표마다 (1+1) 진화 전략(1/5 규칙으로 걸음 조정)을 STEPS 번 돈다.
+// 충돌과 자연스러움 기준은 반드시 지킨다.
+// 목표: 지표 하나씩, 둘·셋을 같은 무게로, 그리고 시간 한도(자연스러운 후보 중 가장 빠른 값의 EPS_TIME 배) 안에서 둘째·셋째 지표를 가장 좋게.
+// 난수는 작업·구간·목표 이름으로 고정한다(워커 수와 실행에 무관하게 같은 결과)
+const SAMPLES = 36, STEPS = 10, EPS_TIME = 1.15, SPAN = 0.5, MIN_SPAN = 0.08;
+const OFFS = [0, 1, 2, 4];   // 바꾸는 관절 번호(J1, J2, J3, J5)
+function rng(seed) {   // mulberry32, 시드는 글자열 해시
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = (h + 0x6d2b79f5) | 0; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const gauss = (r) => Math.sqrt(-2 * Math.log(r() || 1e-12)) * Math.cos(2 * Math.PI * r());
+function refine(A, B, seeds, key) {
+  const mid = lerpQ(A.outQ, B.outQ, 0.5), common = [A.depart.length - 1, A.depart.length + 1];
+  const run = (x, tag) => {
+    const v = [...mid];
+    OFFS.forEach((j, i) => { v[j] += x[i]; });
+    if (v[4] <= 0.1 || v.some((a, j) => Math.abs(a) > LIMITS[j])) return null;   // 손목 위(J5>0)와 관절 한계
+    const m = measure([...A.depart, v, ...[...B.depart].reverse()], common);
+    return m && isNatural(m) ? { how: `opt ${tag}`, x, ...m } : null;
+  };
+  const nat = seeds.filter(isNatural), span = Math.max(MIN_SPAN, SPAN * maxAbs(A.outQ, B.outQ));
+  const start = run([0, 0, 0, 0], 'joint');   // 관절 직선(가운데 자세 그대로)
+  const rs = rng(`${TASK.id} ${key} sample`), sampled = [];
+  for (let i = 0; i < SAMPLES; i++) { const c = run(OFFS.map(() => span * (2 * rs() - 1)), `s${i}`); if (c) sampled.push(c); }
+  const pool = [...nat, ...(start ? [start] : []), ...sampled];
+  if (!pool.length) return [];
+  const dir = METRIC_LIST.map((m) => (m.better === 'asc' ? 1 : -1));
+  const vals = (c) => METRIC_LIST.map((m, k) => dir[k] * c.values[m.key]);   // 작을수록 좋게
+  const lo = METRIC_LIST.map((_, k) => Math.min(...pool.map((c) => vals(c)[k]))), hi = METRIC_LIST.map((_, k) => Math.max(...pool.map((c) => vals(c)[k])));
+  const z = (c) => vals(c).map((v, k) => (v - lo[k]) / Math.max(hi[k] - lo[k], 1e-6));
+  const tmax = Math.min(...pool.map((c) => c.values.time_s)) * EPS_TIME;
+  const goals = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]].map((w) => ({ tag: `w${w.join('')}`, f: (c) => z(c).reduce((s, v, k) => s + w[k] * v, 0) }))
+    .concat([1, 2].map((k) => ({ tag: `eps${k}`, f: (c) => (c.values.time_s > tmax ? Infinity : z(c)[k]) })));
+  const out = [];
+  for (const g of goals) {
+    const r = rng(`${TASK.id} ${key} ${g.tag}`);
+    // 시작점: 관절 경유점 계열(x 가 있는 것) 중 이 목표에서 가장 좋은 것
+    const from = [...(start ? [start] : []), ...sampled, ...out];
+    let cur = from.reduce((a, c) => (!a || g.f(c) < g.f(a) ? c : a), null);
+    if (!cur || !Number.isFinite(g.f(cur))) continue;
+    const c0 = cur;
+    let sigma = span / 3;
+    for (let i = 0; i < STEPS; i++) {
+      const c = run(cur.x.map((v) => v + sigma * gauss(r)), g.tag);
+      if (c && g.f(c) < g.f(cur)) { cur = c; sigma = Math.min(sigma * 1.5, span); } else sigma = Math.max(sigma * 0.82, span / 20);
+    }
+    if (cur !== c0 && !out.includes(cur)) out.push(cur);
+  }
+  return [...(start ? [start] : []), ...sampled, ...out];
+}
+
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
-export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE };
+export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE };
 
 // 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
 export async function specHash(id) {
@@ -465,7 +551,15 @@ if (!isMainThread) {
   const { spec, metrics } = await loadTask(workerData.task);
   useTask(spec, metrics);
   const ends = endpoints();
-  parentPort.on('message', ([key, a, b]) => { const cands = segment(ends[a], ends[b]); parentPort.postMessage([key, { cands, sets: validSets(cands) }]); });
+  parentPort.on('message', ([key, a, b]) => {
+    const all = segment(ends[a], ends[b]), extra = refine(ends[a], ends[b], all, key), natural = [...all.filter(isNatural), ...extra];
+    // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 묶음이 없는 구간만 단계적으로 완화한다(이유 조건 빼기 → 자연스러움 조건 빼기). 완화한 구간은 요약에 남김
+    const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].map((c) => ({ ...c, reason: [] }))]];
+    let out = null;
+    for (const [level, make] of ladder) { const cands = make(), sets = validSets(cands); if (sets.length) { out = { cands, sets, level }; break; } }
+    out ||= { cands: [], sets: [], level: 'none' };
+    parentPort.postMessage([key, { ...out, n_feasible: all.length, n_refined: extra.length }]);
+  });
 }
 
 async function main() {
@@ -500,7 +594,7 @@ async function main() {
   const sd = [0, 1, 2].map((m) => { const mu = all.reduce((s, x) => s + x[m], 0) / all.length; return Math.sqrt(all.reduce((s, x) => s + (x[m] - mu) ** 2, 0) / all.length); });
   const { pick, passes } = design(pools, sd);
 
-  const card = (c, id) => ({ id, how: c.how, q: c.q, t: c.t, common: c.common, ...byKey(shown(c)), clearance_all_cm: Math.round(c.clearAll * 100) });
+  const card = (c, id) => ({ id, how: c.how, q: c.q, t: c.t, common: c.common, ...byKey(shown(c)), clearance_all_cm: Math.round(c.clearAll * 100), reason: c.reason, nat: c.nat });
   const segments = {}, shownSets = [];
   pools.forEach((p, i) => {
     const used = [...new Set(pick[i].flatMap((s) => p.sets[s]))].sort((a, b) => a - b), id = (j) => `${p.key}:${used.indexOf(j)}`;
@@ -541,13 +635,16 @@ async function main() {
     ...(practice ? { practice } : {}),
     demo: demo ? { from: spec.demo[0], to: spec.demo[1], how: demo.how, q: demo.q, t: demo.t } : null,
   };
-  const nc = jobs.map(([k]) => res[k].cands.length).sort((a, b) => a - b), names = METRIC_LIST.map((m) => m.key);
+  const stat = (f) => { const v = jobs.map(([k]) => f(res[k])).sort((a, b) => a - b); return { min: v[0], median: v[v.length >> 1], max: v[v.length - 1] }; };
+  const names = METRIC_LIST.map((m) => m.key);
   const report = {
     criterion: `D-optimal, zero priors: maximize log det M, M = sum over sets of (1/J) sum_j (x_j - mean)(x_j - mean)^T, x = displayed [${names.join(', ')}]`,
     search: `coordinate ascent over segment versions until no improvement (${passes} passes)`,
     hard: `per set: no displayed dominance, no identical triple, tool-tip curves >= ${MIN_SPATIAL * 100} cm apart; ${CARDS} cards whenever a valid ${CARDS}-card set exists`,
     preferred: `per segment, used when >= ${SETS} such sets exist (in this order): ${METRIC_LIST.filter((m) => m.preferRange).map((m) => `${m.key} range >= ${m.preferRange}`).join(', ') || '(no range rule)'}, no displayed ties`,
-    feasible_candidates: { min: nc[0], median: nc[nc.length >> 1], max: nc[nc.length - 1] },
+    natural: `detour <= ${NATURAL.detour}, joint <= ${NATURAL.joint}, back <= ${NATURAL.back} rad, rise <= ${TASK.plan?.rise_max ?? NATURAL.rise} m, no flip; card reason: within 10% (time 0.2 s, distance 1 cm) of the best natural value on a shown metric`,
+    feasible_candidates: stat((r) => r.n_feasible), refined_candidates: stat((r) => r.n_refined), card_pool: stat((r) => r.cands.length),
+    relaxed: Object.fromEntries(['natural', 'all', 'none'].map((l) => [l, jobs.filter(([k]) => res[k].level === l).map(([k]) => k)])),
     segments_with_2_sets: Object.values(segments).filter((s) => s.sets.length === 2).length,
     ...summary(shownSets),
     ...(practice ? { practice: practice.cards.map((c) => names.map((k) => c[k])) } : {}),
