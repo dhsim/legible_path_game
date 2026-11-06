@@ -1,6 +1,16 @@
 {
  "tasks": [
   {
+   "id": "C1",
+   "file": "C1.json",
+   "version": "m0609-4",
+   "hash": "2632769e3aab0dac87eb8fce410b7bbc6712c4c28a978039cbcbd6336c218e31",
+   "name": {
+    "ko": "칼 건네기",
+    "en": "Knife hand-over"
+   }
+  },
+  {
    "id": "shelf",
    "file": "shelf.json",
    "version": "m0609-4",
