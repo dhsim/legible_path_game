@@ -14,7 +14,7 @@ main 에 push 하면 GitHub Actions(`.github/workflows/firebase-deploy.yml`)가 
 4. **Google Sheets API 켜기**: [Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com) 에서 같은 프로젝트를 고르고 "사용"을 누릅니다.
 5. **스프레드시트 준비**
    - 새 스프레드시트를 만들고 탭 이름을 `sessions`, `submissions` 로 만듭니다.
-   - 저장소에서 `npm run sheet:headers` 를 실행해 나온 열 이름을 각 탭 첫 행에 붙여 넣습니다(탭으로 나뉘어 있어 그대로 붙이면 칸이 나뉩니다).
+   - 저장소에서 `npm run sheet:headers` 를 실행하면 탭마다 `탭 이름:` 줄과 그 아래 열 이름 줄이 나옵니다. 열 이름 줄만 그 탭 첫 행에 붙여 넣습니다(탭 문자로 나뉘어 있어 그대로 붙이면 칸이 나뉩니다).
    - 시트 주소 `https://docs.google.com/spreadsheets/d/<시트 ID>/edit` 의 `<시트 ID>` 를 적어 둡니다.
    - **공유**: 함수 실행 계정 `<프로젝트 번호>-compute@developer.gserviceaccount.com` 에 **편집자**로 공유합니다(알림 보내기 끔). 프로젝트 번호는 Firebase 콘솔 프로젝트 설정에 있습니다. 팀원 외에는 공유하지 않습니다.
 6. **첫 배포는 내 PC 에서 한 번**(필요한 Cloud API 켜기와 이미지 정리 정책 설정을 주인 권한으로 끝내 두기 위해. 이후엔 GitHub Actions 가 함)

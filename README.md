@@ -25,7 +25,7 @@ npm test                # 자동 검사 전체(기구학, 시간 배분, 경로 
 
 응답은 Google 스프레드시트에 저장합니다(DB 는 쓰지 않습니다).
 
-1. 시트 주인이 스프레드시트를 만들고 탭 `sessions`, `submissions` 를 만듭니다. 각 탭 첫 행에 `npm run sheet:headers` 가 출력하는 열 이름을 붙여 넣습니다(머리글은 1행에 한 줄만).
+1. 시트 주인이 스프레드시트를 만들고 탭 `sessions`, `submissions` 를 만듭니다. `npm run sheet:headers` 는 탭마다 `탭 이름:` 줄과 그 아래 열 이름 줄을 출력합니다. 열 이름 줄만 그 탭 첫 행에 붙여 넣습니다(머리글은 1행에 한 줄만).
 2. Google Cloud 에서 서비스 계정을 만들고 Google Sheets API 를 켠 뒤 키(JSON)를 받습니다(회사 계정은 쓰지 않습니다). 스프레드시트를 서비스 계정 이메일에 편집자로 공유하고, 팀원 외에는 공유하지 않습니다.
 3. `.env.example` 을 `.env` 로 복사하고 `GOOGLE_SHEET_ID`(시트 주소의 `/d/` 와 `/edit` 사이), `GOOGLE_SA_EMAIL`, `GOOGLE_SA_KEY`(키 JSON 의 `private_key`, 줄바꿈은 `\n` 그대로)를 채웁니다. `.env` 와 키 파일은 커밋하지 않습니다.
 4. `npx vercel dev` 로 화면과 `/api/start`, `/api/submit` 을 함께 실행합니다.
