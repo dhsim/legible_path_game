@@ -4,7 +4,7 @@ import handler, { DATAS, MAX_BODY } from '../api/submit.js';
 import { setStoreForTest, signJwt, readJson } from '../api/_shared.js';
 import { generateKeyPairSync, createVerify } from 'node:crypto';
 import { SHEET_HEADERS, pickSubmission, submissionRow, validateSubmission } from '../lib/validate.js';
-import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_USE_FREQ, ATI_PAGE, PTT } from '../lib/config.js';
+import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_EXPERIENCE_KINDS, ROBOT_MONTHS_MAX, ROBOT_USE_FREQ, ATI_PAGE, PTT } from '../lib/config.js';
 import start, { appendedRow } from '../api/start.js';
 import { itemNames, QUESTIONS } from '../lib/item_times.js';
 
@@ -60,9 +60,9 @@ const withTimes = (p) => ({ ...p,
 });
 // 시험 응답(is_test)은 본 실험 작업이 아닌 등록 작업도 되므로, 연습 작업 shelf 한 작업으로 만든다
 function validSubmission() {
-  return withTimes({ submission_id: 'sub-db', browser_id: 'br', session_id: 'se', age_range: '19~29세', major: '공학', academic_status: '학부 3학년', robot_exp_years: null, robot_use_freq: '전혀 없음',
+  return withTimes({ submission_id: 'sub-db', browser_id: 'br', session_id: 'se', age_range: '19~22세', major: '공학', academic_status: '학부 3학년', robot_exp_kind: '직접 조작', robot_exp_months: null, robot_use_freq: '전혀 없음',
     ati: { ati_01: 6, ati_02: 6, ati_03: 1, ati_04: 6, ati_05: 6, attn_01: 3, ati_06: 1, ati_07: 6, ati_08: 1, ati_09: 6, t_shown: T - 9900, t_submit: T - 9600 },
-    ptt: { ptt_01: 2, ptt_02: 3, ptt_03: null, t_shown: T - 9590, t_submit: T - 9500 }, consent: true, condition: 'numbers_shown', lang: 'en',
+    ptt: { ptt_01: 2, ptt_02: 3, ptt_03: null, t_shown: T - 9590, t_submit: T - 9500 }, consent: true, privacy_consent: true, condition: 'numbers_shown', lang: 'en',
     study_version: 'test', is_test: true, is_pilot: false, src: '', viewport: { w: 390, h: 844, dpr: 3 },
     assignment: { source: 'fallback', row: null, order: 'BA', tasks: [PRACTICE_TASK] }, task_order: [PRACTICE_TASK],
     practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...choice(data.practice, T - 9000), check: practiceCheck(data) },
@@ -98,7 +98,7 @@ test('제출: submissions 탭에 한 행, 열 수는 머리글과 같고 payload
     assert.equal(row[H.indexOf('goal_order')], data.goals.map((g) => g.id).join('|'));
     assert.equal(row[H.indexOf('n_segments')], data.goals.length);
     // 참가자 정보와 게임 전 척도는 문항마다 한 열. 답하지 않음(null)은 빈칸, 평균은 역문항을 바꾼 값이고 빈 문항이 있으면 빈칸
-    assert.deepEqual(['major', 'academic_status', 'robot_exp_years', 'robot_use_freq'].map((k) => row[H.indexOf(k)]), ['공학', '학부 3학년', '', '전혀 없음']);
+    assert.deepEqual(['major', 'academic_status', 'robot_exp_kind', 'robot_exp_months', 'robot_use_freq', 'privacy_consent'].map((k) => row[H.indexOf(k)]), ['공학', '학부 3학년', '직접 조작', '', '전혀 없음', true]);
     assert.deepEqual(['ati_01', 'ati_03', 'attn_01', 'attn_pass', 'ati_mean', 'ptt_01', 'ptt_03', 'ptt_mean'].map((k) => row[H.indexOf(k)]), [6, 1, 3, false, 6, 2, '', '']);
     assert.ok(!H.includes('nickname'));
     assert.deepEqual(JSON.parse(row[H.indexOf('payload_1')] + row[H.indexOf('payload_2')]), pickSubmission(p));
@@ -191,11 +191,11 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', (t
       return { index: i, from, to, t_goal_shown: TT, t_goal_commit: TT + 1, goal_view_changes: 10000, goal_hidden_ms: 123456789.123,
         goal_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : left[k % left.length], t: TT + 0.5 })), ...big(data.segments[`${from}>${to}`]) };
     }) });
-  // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 정수(99), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
+  // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 정수(ROBOT_MONTHS_MAX), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
   const longest = (xs) => xs.reduce((a, b) => (Buffer.byteLength(b) > Buffer.byteLength(a) ? b : a));
   const scale = (keys, t) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: t + 0.123, t_submit: t + 1.123 });
   const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
-    robot_exp_years: 99, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true,
+    robot_exp_kind: longest(ROBOT_EXPERIENCE_KINDS.filter((k) => k !== '없음')), robot_exp_months: ROBOT_MONTHS_MAX, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true, privacy_consent: true,
     condition: 'numbers_shown', lang: 'ko', study_version: 'x'.repeat(32), is_test: false, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },
     assignment: { source: 'server', row: 1000002, order: 'AB', tasks: [...STUDY_TASKS] }, task_order: [...STUDY_TASKS],
     practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...big(data.practice),
