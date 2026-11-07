@@ -22,7 +22,7 @@ import { CARDS, MIN_CARDS } from '../lib/config.js';
 import { METRICS, metricMeta, shownValue, beats as beatsBy } from '../lib/metrics.js';
 import { loadTask, TASKS } from '../tasks/index.mjs';
 
-export const VERSION = 'm0609-5';   // 4: 작업마다 데이터 파일, 작업의 지표 3개, 사람 제약, shelf 목적지 5곳. 5: 자연스러운 후보만, 카드마다 이유, 다듬기 탐색
+export const VERSION = 'm0609-5';   // 4: 작업마다 데이터 파일, 작업의 지표 3개, 사람 제약, shelf 목적지 5곳. 5: 자연스러운 후보(그런 묶음이 없는 구간만 단계적으로 완화, 요약 relaxed), 카드마다 이유, 다듬기 탐색
 const deg = Math.PI / 180;
 // m. 로봇 표면(구 근사)과 장애물·사람 최소 여유. 사람에게도 같은 값을 쓴다: 화면에서 로봇과 사람 모형이 겹치지 않게 하는 자극 제약이지 안전 거리가 아니다
 // (거리 자체는 카드 숫자 person_cm 으로 보여 줌). 화면 메시 정점은 모두 충돌 구 안이라(test/robot.test.js, 가장 바깥 정점도 4.9mm 안쪽) 0 보다 크면 겹치지 않고,
@@ -33,6 +33,9 @@ const TABLE_MARGIN = 0.01;   // m. 작업대 위 최소 여유(받침·어깨 �
 const SAFE_STEP = 0.01;      // m. 충돌 검사 사이 로봇 표면이 움직일 수 있는 최대 거리(남은 여유가 더 작으면 그만큼)
 const RDP_TOL = 0.004;       // rad. 저장 점을 줄일 때 허용하는 관절 오차
 const MIN_SPATIAL = 0.06;    // m. 고른 후보끼리 툴 경로가 어딘가에서 이만큼은 벌어져야 함(화면에서 다른 길로 보이게)
+// 짧은 옮기기(양 끝 툴 끝 거리 chord)는 자연스러운 길끼리 6cm 벌어질 수 없어(측정 2026-11-07: C4 약 칸 1↔2, 컵→안경은 묶음이 없어 이상한 길까지 내려감)
+// chord 의 SPATIAL_FRAC 로 줄이되 MIN_SPATIAL_SHORT 아래로는 내리지 않는다(0.4 에서는 15cm 이동도 6cm 그대로라 C4 약 칸 1↔2 가 풀리지 않았음)
+const MIN_SPATIAL_SHORT = 0.03, SPATIAL_FRAC = 0.25;
 const SETS = 2;              // 구간마다 만드는 카드 묶음 판 수(참가자마다 한 판을 무작위로 보여 줌)
 const MIN_CLEAR_RANGE = METRICS.clearance_cm.preferRange;   // cm. 한 묶음 안 최소 여유 거리의 최대-최소(본 게임은 바라는 값 preferRange, 연습은 반드시)
 const PRACTICE_TIME_RANGE = 0.5;   // s. 연습 묶음 안 이동 시간의 최대-최소(반드시)
@@ -243,11 +246,14 @@ const MIN_CHORD = 0.15;   // m
 const NATURAL = { detour: 1.8, joint: 1.8, back: 0.8, rise: 0.30 };
 const isNatural = (c) => c.nat.detour <= NATURAL.detour && c.nat.joint <= NATURAL.joint && c.nat.back <= NATURAL.back &&
   c.nat.rise <= (TASK.plan?.rise_max ?? NATURAL.rise) && c.nat.flip === 0;
-// 카드의 이유: 자연스러운 후보 중 지표마다 가장 좋은 값에 가까운 것(가장 좋은 값의 10%, 시간은 0.2 s, 거리(클수록 좋음)는 1 cm,
-// 그 밖은 표시 최소 단위 중 큰 값 이내). 이유가 하나도 없는 후보는 카드로 쓰지 않는다(참가자가 '왜 이 길?'에 답할 수 없음)
+// 카드의 이유: 자연스러운 후보 중 지표마다 가장 좋은 값에 가까운 것(그 구간 후보들의 가장 좋은 값과 나쁜 값 차이의 REASON_FRAC, 최소 표시 단위 이내).
+// 값의 비율로 정하면 차이가 작은 지표(C1 칼끝 거리 1~3cm)에서 거의 모든 후보가 그 이유를 가져 이유가 구별되지 않았음(측정 2026-11-07, 102장 중 68장).
+// 이유가 하나도 없는 후보는 카드로 쓰지 않는다(참가자가 '왜 이 길?'에 답할 수 없음)
+const REASON_FRAC = 0.25;
 function withReasons(cands) {
   const best = METRIC_LIST.map((m) => (m.better === 'asc' ? Math.min : Math.max)(...cands.map((c) => c.values[m.key])));
-  const tol = METRIC_LIST.map((m, k) => Math.max(Math.abs(best[k]) * 0.1, m.key === 'time_s' ? 0.2 : m.better === 'desc' ? 1 : 10 ** -m.decimals));
+  const worst = METRIC_LIST.map((m) => (m.better === 'asc' ? Math.max : Math.min)(...cands.map((c) => c.values[m.key])));
+  const tol = METRIC_LIST.map((m, k) => Math.max(REASON_FRAC * Math.abs(worst[k] - best[k]), 10 ** -m.decimals));
   return cands.map((c) => ({ ...c, reason: METRIC_LIST.filter((m, k) => (m.better === 'asc' ? c.values[m.key] <= best[k] + tol[k] : c.values[m.key] >= best[k] - tol[k])).map((m) => m.key) }))
     .filter((c) => c.reason.length);
 }
@@ -343,6 +349,10 @@ const byKey = (x) => Object.fromEntries(METRIC_LIST.map((m, i) => [m.key, x[i]])
 const beats = (a, b) => beatsBy(METRIC_LIST, byKey(a), byKey(b));   // 보이는 숫자로 a 가 b 를 지배
 const span = (xs, m) => Math.max(...xs.map((x) => x[m])) - Math.min(...xs.map((x) => x[m]));
 const hasTie = (xs) => [0, 1, 2].some((m) => new Set(xs.map((x) => x[m])).size < xs.length);
+function minApart(c) {   // 이 카드의 구간에서 카드끼리 벌어져야 하는 거리(m)
+  const a = tipAxis(c.q[c.common[0]]).tip, b = tipAxis(c.q[c.common[1]]).tip;
+  return Math.min(MIN_SPATIAL, Math.max(MIN_SPATIAL_SHORT, SPATIAL_FRAC * norm(sub(a, b))));
+}
 function tipCurve(c) {   // 툴 경로를 같은 간격 20점으로
   const pts = [];
   for (let k = 1; k < c.q.length; k++) for (let i = 0; i < 10; i++) pts.push(tipAxis(lerpQ(c.q[k - 1], c.q[k], i / 10)).tip);
@@ -363,9 +373,20 @@ function* cliques(ok, k, from = 0, acc = []) {   // 서로 모두 ok 인 k 개 �
 function validSets(cands) {
   const x = cands.map(shown), cv = cands.map(tipCurve);
   const ok = x.map((a, i) => x.map((b, j) => i !== j && !beats(a, b) && !beats(b, a) && a.some((v, m) => v !== b[m]) &&
-    Math.max(...cv[i].map((p, k) => norm(sub(p, cv[j][k])))) >= MIN_SPATIAL));   // 길이 비율로 맞춘 점끼리 가장 크게 벌어진 거리
+    Math.max(...cv[i].map((p, k) => norm(sub(p, cv[j][k])))) >= minApart(cands[i])));   // 길이 비율로 맞춘 점끼리 가장 크게 벌어진 거리
   for (let k = CARDS; k >= MIN_CARDS; k--) { const sets = [...cliques(ok, k)]; if (sets.length) return sets; }
   return [];
+}
+// 카드마다 서로 다른 이유를 하나씩 맡길 수 있는 최대 카드 수(이유 목록끼리 짝짓기, 카드 3장이라 모두 따져 봄)
+function distinctReasons(R) {
+  let best = 0;
+  const go = (k, used) => {
+    if (k === R.length) { best = Math.max(best, used.size); return; }
+    go(k + 1, used);
+    for (const r of R[k]) if (!used.has(r)) { used.add(r); go(k + 1, used); used.delete(r); }
+  };
+  go(0, new Set());
+  return best;
 }
 // 묶음 하나의 정보 행렬 (1/J) Σ_j (x_j − x̄)(x_j − x̄)ᵀ. 대칭 3x3 을 [00, 01, 02, 11, 12, 22] 로
 const IJ = [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]];
@@ -462,7 +483,7 @@ function segment(A, B) {
 // 충돌과 자연스러움 기준은 반드시 지킨다.
 // 목표: 지표 하나씩, 둘·셋을 같은 무게로, 그리고 시간 한도(자연스러운 후보 중 가장 빠른 값의 EPS_TIME 배) 안에서 둘째·셋째 지표를 가장 좋게.
 // 난수는 작업·구간·목표 이름으로 고정한다(워커 수와 실행에 무관하게 같은 결과)
-const SAMPLES = 36, STEPS = 10, EPS_TIME = 1.15, SPAN = 0.5, MIN_SPAN = 0.08;
+const SAMPLES = 36, STEPS = 10, EPS_TIME = 1.15, SPAN = 0.5, MIN_SPAN = 0.15;   // MIN_SPAN: 0.08 에서는 짧은 이동에 서로 3cm 넘게 벌어진 자연스러운 길이 안 나왔음(2026-11-07)
 const OFFS = [0, 1, 2, 4];   // 바꾸는 관절 번호(J1, J2, J3, J5)
 function rng(seed) {   // mulberry32, 시드는 글자열 해시
   let h = 2166136261;
@@ -511,7 +532,7 @@ function refine(A, B, seeds, key) {
 }
 
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
-export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE };
+export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, minApart, distinctReasons, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE };
 
 // 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
 export async function specHash(id) {
@@ -553,11 +574,17 @@ if (!isMainThread) {
   const ends = endpoints();
   parentPort.on('message', ([key, a, b]) => {
     const all = segment(ends[a], ends[b]), extra = refine(ends[a], ends[b], all, key), natural = [...all.filter(isNatural), ...extra];
-    // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 묶음이 없는 구간만 단계적으로 완화한다(이유 조건 빼기 → 자연스러움 조건 빼기). 완화한 구간은 요약에 남김
+    // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 CARDS 장 묶음이 없는 구간만 단계적으로 완화한다:
+    // 이유 있는 CARDS 장 → 자연스러운 CARDS 장 → 이유 있는 더 적은 장 → 자연스러운 더 적은 장 → 전체 후보. 완화한 구간은 요약에 남김
     const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].map((c) => ({ ...c, reason: [] }))]];
-    let out = null;
-    for (const [level, make] of ladder) { const cands = make(), sets = validSets(cands); if (sets.length) { out = { cands, sets, level }; break; } }
-    out ||= { cands: [], sets: [], level: 'none' };
+    let out = null, fewer = null;
+    for (const [level, make] of ladder) {
+      const cands = make(), sets = validSets(cands);
+      if (sets.length && sets[0].length === CARDS) { out = { cands, sets, level }; break; }
+      if (sets.length && !fewer && level !== 'all') fewer = { cands, sets, level: `${level}-fewer` };
+      if (sets.length && level === 'all') out = fewer || { cands, sets, level };
+    }
+    out ||= fewer || { cands: [], sets: [], level: 'none' };
     parentPort.postMessage([key, { ...out, n_feasible: all.length, n_refined: extra.length }]);
   });
 }
@@ -585,8 +612,9 @@ async function main() {
   for (const [key] of jobs) {
     const { cands, sets } = res[key], x = cands.map(shown);
     if (!sets.length) { failed.push(`${key}: no valid set among ${cands.length} feasible candidates`); continue; }
-    // 바라는 것을 벌점으로(preferRange 범위 2, 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다
-    const pen = sets.map((s) => { const xs = s.map((i) => x[i]); return 2 * METRIC_LIST.some((mt, m) => mt.preferRange && span(xs, m) < mt.preferRange) + hasTie(xs); });
+    // 바라는 것을 벌점으로(preferRange 범위 8 > 서로 다른 이유를 맡지 못하는 카드 하나에 2 > 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다.
+    // preferRange 는 측정 규칙(묶음 안에서 실제로 달라야 그 효과를 잴 수 있음)이라 이유 규칙보다 앞선다
+    const pen = sets.map((s) => { const xs = s.map((i) => x[i]); return 8 * METRIC_LIST.some((mt, m) => mt.preferRange && span(xs, m) < mt.preferRange) + 2 * (s.length - distinctReasons(s.map((i) => cands[i].reason || []))) + hasTie(xs); });
     const cut = [...pen].sort((a, b) => a - b)[Math.min(SETS, sets.length) - 1];
     pools.push({ key, cands, x, sets: sets.filter((_, i) => pen[i] <= cut) });
   }
@@ -640,11 +668,11 @@ async function main() {
   const report = {
     criterion: `D-optimal, zero priors: maximize log det M, M = sum over sets of (1/J) sum_j (x_j - mean)(x_j - mean)^T, x = displayed [${names.join(', ')}]`,
     search: `coordinate ascent over segment versions until no improvement (${passes} passes)`,
-    hard: `per set: no displayed dominance, no identical triple, tool-tip curves >= ${MIN_SPATIAL * 100} cm apart; ${CARDS} cards whenever a valid ${CARDS}-card set exists`,
+    hard: `per set: no displayed dominance, no identical triple, tool-tip curves >= ${MIN_SPATIAL * 100} cm apart (short moves: ${SPATIAL_FRAC} x chord, at least ${MIN_SPATIAL_SHORT * 100} cm); ${CARDS} cards whenever a valid ${CARDS}-card set exists`,
     preferred: `per segment, used when >= ${SETS} such sets exist (in this order): ${METRIC_LIST.filter((m) => m.preferRange).map((m) => `${m.key} range >= ${m.preferRange}`).join(', ') || '(no range rule)'}, no displayed ties`,
-    natural: `detour <= ${NATURAL.detour}, joint <= ${NATURAL.joint}, back <= ${NATURAL.back} rad, rise <= ${TASK.plan?.rise_max ?? NATURAL.rise} m, no flip; card reason: within 10% (time 0.2 s, distance 1 cm) of the best natural value on a shown metric`,
+    natural: `detour <= ${NATURAL.detour}, joint <= ${NATURAL.joint}, back <= ${NATURAL.back} rad, rise <= ${TASK.plan?.rise_max ?? NATURAL.rise} m, no flip; card reason: within ${REASON_FRAC} x (worst - best) (at least one display unit) of the best natural value on a shown metric; sets prefer cards with distinct reasons`,
     feasible_candidates: stat((r) => r.n_feasible), refined_candidates: stat((r) => r.n_refined), card_pool: stat((r) => r.cands.length),
-    relaxed: Object.fromEntries(['natural', 'all', 'none'].map((l) => [l, jobs.filter(([k]) => res[k].level === l).map(([k]) => k)])),
+    relaxed: Object.fromEntries(['natural', 'reason-fewer', 'natural-fewer', 'all', 'none'].map((l) => [l, jobs.filter(([k]) => res[k].level === l).map(([k]) => k)])),
     segments_with_2_sets: Object.values(segments).filter((s) => s.sets.length === 2).length,
     ...summary(shownSets),
     ...(practice ? { practice: practice.cards.map((c) => names.map((k) => c[k])) } : {}),

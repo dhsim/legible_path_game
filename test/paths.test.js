@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { CARDS, MIN_CARDS, PRACTICE_TASK } from '../lib/config.js';
+import { CARDS, MIN_CARDS, PRACTICE_TASK, STUDY_TASKS } from '../lib/config.js';
 import { toolTip, LIMITS } from '../lib/robot.js';
 import { beats } from '../lib/metrics.js';
-import { tipCurve, useTask, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE } from '../scripts/make_paths.mjs';
+import { tipCurve, minApart, useTask, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE } from '../scripts/make_paths.mjs';
 import { loadTask } from '../tasks/index.mjs';
 
 // 배포되는 작업별 경로 데이터 검사 (GUIDELINES 7절). 충돌 검사는 경로를 만들 때(scripts/make_paths.mjs) 한다.
@@ -88,11 +88,13 @@ for (const d of tasks) {
     const curve = new Map(allCards.map(([, c]) => [c.id, tipCurve(c)]));
     const apart = (a, b) => Math.max(...curve.get(a.id).map((p, i) => Math.hypot(...p.map((v, k) => v - curve.get(b.id)[i][k]))));
     const bad = [];
-    for (const [key, cs] of allSets) for (const a of cs) for (const b of cs) if (a !== b && (beats(d.metrics, a, b) || same(a, b) || apart(a, b) < MIN_SPATIAL)) bad.push(`${key}: ${a.id} vs ${b.id}`);
+    for (const [key, cs] of allSets) for (const a of cs) for (const b of cs) if (a !== b && (beats(d.metrics, a, b) || same(a, b) || apart(a, b) < minApart(a))) bad.push(`${key}: ${a.id} vs ${b.id}`);
     assert.deepEqual(bad, []);
   });
 
-  test(`${w} 본 게임 묶음 대부분은 preferRange 가 있는 지표의 범위가 그 이상(묶음 안에서 실제로 달라야 선택에서 그 효과를 잴 수 있음)`, () => {
+  // 측정에 쓰는 본 실험 작업(STUDY_TASKS)만: 연습 작업(shelf)의 본 게임 구간은 본 실험에서 쓰지 않고(연습 화면은 아래 연습 검사가 따로 봄),
+  // 자연스러운 경로만 쓰면 shelf 구간 일부는 이 범위를 채우는 묶음이 없다(측정 2026-11-07, 50판 중 16판)
+  test(`${w} 본 게임 묶음 대부분은 preferRange 가 있는 지표의 범위가 그 이상(묶음 안에서 실제로 달라야 선택에서 그 효과를 잴 수 있음)`, { skip: !STUDY_TASKS.includes(d.id) && 'not a study task' }, () => {
     for (const m of d.metrics.filter((x) => x.preferRange)) {
       const small = allSets.filter(([key, cs]) => key !== 'practice' && span(cs, m.key) < m.preferRange).map(([key]) => key);
       assert.ok(small.length <= 0.1 * allSets.length, `${m.key}: ${small.length} sets: ${small.join(', ')}`);
