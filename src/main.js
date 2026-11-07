@@ -2,12 +2,12 @@
 //   작업마다 [소개(장면 + 소개 애니메이션 + 글) → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택) × 목적지 5곳] →
 //   설문 → 확인 문제(숫자를 보여 준 조건만, 연습 카드) → 제출 → 성향 결과(작업들을 합쳐 지표 key 마다)
 import { createScene } from './scene.js';
-import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_YEARS_MAX, ROBOT_USE_FREQ, ATI_PAGE, PTT,
-  PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS, STUDY_TASKS, MAX_TASKS, PRACTICE_TASK, START_WAIT_MS } from '../lib/config.js';
+import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_MONTHS_MAX, ROBOT_EXPERIENCE_KINDS, ROBOT_USE_FREQ, ATI_PAGE, PTT,
+  NO_ANSWER, PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS, STUDY_TASKS, MAX_TASKS, PRACTICE_TASK, START_WAIT_MS } from '../lib/config.js';
 import { tendency } from '../lib/scoring.js';
 import { TYPE_TEXT } from './result_text.js';
 import { STR, EN_OPTIONS, TYPES } from './i18n.js';
-import { validateSubmission, orderTasks, isYears } from '../lib/validate.js';
+import { validateSubmission, orderTasks, isMonths } from '../lib/validate.js';
 import { createItemTimer } from '../lib/item_times.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
@@ -68,7 +68,7 @@ const S = { submission_id: uid(), session_id: uid(), browser_id: browserId(), co
 const SHOW_NUMBERS = S.condition !== 'numbers_hidden';
 // 문항(화면)별 걸린 시간과 질문별 답한 시각(lib/item_times.js). 입력이 바뀔 때마다 그 질문의 마지막 답 시각을 고친다.
 const timer = createItemTimer(now);
-const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', years: 'robot_exp_years', years_na: 'robot_exp_years', freq: 'robot_use_freq', consent: 'consent', free: 'free_text' };
+const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', exp_kind: 'robot_exp_kind', months: 'robot_exp_months', months_na: 'robot_exp_months', privacy_consent: 'privacy_consent', freq: 'robot_use_freq', consent: 'consent', free: 'free_text' };
 const onAnswer = (ev) => { const el = ev.target, q = Q_OF[el.id] || (el.type === 'radio' ? el.name.replace(/^ck_/, '') : null); if (q) timer.answer(q); };
 panel.addEventListener('input', onAnswer);
 panel.addEventListener('change', (ev) => { if (ev.target.type === 'radio' || ev.target.type === 'checkbox' || ev.target.tagName === 'SELECT') onAnswer(ev); });
@@ -97,11 +97,10 @@ function showScene(data) {
 }
 $('view').insertAdjacentHTML('beforeend', '<div class="views"><button data-v="back"></button><button data-v="top"></button><button data-v="side"></button></div>');
 $('view').querySelectorAll('.views button').forEach((b) => { b.onclick = () => { viewChanges += 1; view.setView(b.dataset.v); }; });
-// 첫 화면과 게임 전 질문의 3D: 작업이 하나면(시험 링크 ?tasks=X) 그 작업 장면. 둘이면 숨기고 연습부터 보인다.
-// 작업 순서(AB/BA)는 동의하고 시작한 뒤에 정해지므로, 한 작업 장면을 미리 보여 주면 절반은 첫 작업과 다른 장면을 보게 된다.
-const ONE_TASK = TASK_IDS.length === 1;
-showScene(ONE_TASK ? DATA[TASK_IDS[0]] : PR);
-$('view').hidden = !ONE_TASK;
+// 첫 화면과 게임 전 질문에는 3D 를 숨기고 연습부터 보여 준다(휴대폰에서 설문 글이 3D 에 가려 잘리지 않게, 팀 의견 2026-11-03).
+// 작업 순서(AB/BA)도 동의하고 시작한 뒤에 정해지므로 첫 화면에 한 작업 장면을 미리 보여 주지 않는다.
+showScene(PR);
+$('view').hidden = true;
 
 function setLang(l) {
   lang = l; L = STR[l]; S.lang = l;
@@ -137,40 +136,63 @@ async function registerStart(body) {
 }
 let assignP = Promise.resolve(null);
 
-const PROFILE = ['age', 'major', 'academic', 'years', 'freq'], CHECKS = ['years_na', 'consent'];
+const PROFILE = ['age', 'major', 'academic', 'exp_kind', 'months', 'freq'], CHECKS = ['months_na', 'consent', 'privacy_consent'];
 function intro() {
   timer.start('intro');
   const keep = PROFILE.map((id) => $(id)?.value ?? ''), checked = CHECKS.map((id) => $(id)?.checked ?? false);   // 언어를 바꿔 다시 그릴 때 입력을 남긴다
+  // 동의에 필요한 안내(목적, 자발 참여, 이름·연락처 쓰지 않기)는 그대로 보이고, 저장 항목 전체 목록만 접는다(휴대폰 첫 화면 글이 길다는 팀 의견 2026-11-03)
   panel.innerHTML = `
     <div class="lang">${LANGS.map((l) => `<button data-l="${l}" class="${l === lang ? 'on' : ''}">${l === 'ko' ? '한국어' : 'English'}</button>`).join('')}</div>
     <h1>${L.title}</h1>
     <p>${L.intro(TASK_IDS.length, DATA[TASK_IDS[0]].goals.length, EST_MINUTES)}</p>
     <p class="note">${L.note}${IS_TEST ? L.testMode : ''}</p>
+    <details class="study-info"><summary>${L.privacyInfo}</summary><p class="note">${L.privacyDetails}</p></details>
+    <p class="note">${L.simulationNotice}</p>
     <label for="age">${L.age}</label><select id="age">${options(AGE_RANGES)}</select>
     <label for="major">${L.major}</label><select id="major">${options(MAJORS)}</select>
     <label for="academic">${L.academic}</label><select id="academic">${options(ACADEMIC_STATUS)}</select>
-    <label for="years">${L.years}</label><div class="years"><input id="years" type="number" inputmode="numeric" min="0" max="${ROBOT_YEARS_MAX}" step="1"><span>${L.yearsUnit}</span></div>
-    <label class="choice"><input type="checkbox" id="years_na"> ${L.na}</label>
+    <label for="exp_kind">${L.expKind}</label><select id="exp_kind">${options(ROBOT_EXPERIENCE_KINDS)}</select>
+    <label for="months">${L.months}</label><div class="years"><input id="months" type="number" inputmode="numeric" min="0" max="${ROBOT_MONTHS_MAX}" step="1"><span>${L.monthsUnit}</span></div>
+    <label class="choice"><input type="checkbox" id="months_na"> ${L.na}</label>
     <label for="freq">${L.freq}</label><select id="freq">${options(ROBOT_USE_FREQ)}</select>
     <label class="choice"><input type="checkbox" id="consent"> ${L.consent}</label>
+    <label class="choice"><input type="checkbox" id="privacy_consent"> ${L.privacyConsent}</label>
     <p id="err" class="error"></p>
-    <button class="primary" id="go">${L.start}</button>`;
+    <button class="primary" id="go">${L.start}</button>${IS_TEST ? `<button id="testerSkip">${L.testerSkip}</button>` : ''}`;
   PROFILE.forEach((id, k) => { $(id).value = keep[k]; });
   CHECKS.forEach((id, k) => { $(id).checked = checked[k]; });
-  const yearsNa = () => { $('years').disabled = $('years_na').checked; };   // 답하지 않음이면 숫자 칸을 막는다(둘 다 적힌 응답이 생기지 않게)
-  $('years_na').onchange = yearsNa; yearsNa();
+  // 답하지 않음이면 숫자 칸을 막고, 경험 '없음'이면 0개월로 채워 막는다(둘이 어긋난 응답이 생기지 않게, 서버도 같은 규칙)
+  // 자동으로 채운 0 은 '없음'에서 다른 종류로 바꾸면 지운다(1개월 미만도 1로 쓰라는 안내와 어긋나지 않게)
+  const monthsNa = () => {
+    const none = $('exp_kind').value === '없음', m = $('months');
+    if (none) { m.value = 0; m.dataset.auto = '1'; $('months_na').checked = false; } else if (m.dataset.auto) { m.value = ''; delete m.dataset.auto; }
+    m.disabled = none || $('months_na').checked; $('months_na').disabled = none;
+  };
+  $('months_na').onchange = monthsNa; $('exp_kind').onchange = monthsNa; monthsNa();
   panel.querySelectorAll('.lang button').forEach((b) => { b.onclick = () => { setLang(b.dataset.l); intro(); }; });
   $('go').onclick = () => {
-    const years = $('years_na').checked ? null : $('years').valueAsNumber;   // 빈칸이나 숫자가 아닌 글은 NaN
-    if (['age', 'major', 'academic', 'freq'].some((id) => !$(id).value)) { $('err').textContent = L.errProfile; return; }
-    if (!isYears(years)) { $('err').textContent = L.errYears(ROBOT_YEARS_MAX); return; }
-    if (!$('consent').checked) { $('err').textContent = L.errConsent; return; }
-    Object.assign(S, { age_range: $('age').value, major: $('major').value, academic_status: $('academic').value, robot_exp_years: years, robot_use_freq: $('freq').value, consent: true,
+    const months = $('exp_kind').value === '없음' ? 0 : $('months_na').checked ? null : $('months').valueAsNumber;   // 경험 없음이면 0, 빈칸이나 숫자가 아닌 글은 NaN
+    if (['age', 'major', 'academic', 'exp_kind', 'freq'].some((id) => !$(id).value)) { $('err').textContent = L.errProfile; return; }
+    if (!isMonths(months)) { $('err').textContent = L.errMonths(ROBOT_MONTHS_MAX); return; }
+    if (!$('consent').checked || !$('privacy_consent').checked) { $('err').textContent = L.errConsent; return; }
+    Object.assign(S, { age_range: $('age').value, major: $('major').value, academic_status: $('academic').value, robot_exp_kind: $('exp_kind').value, robot_exp_months: months,
+      robot_use_freq: $('freq').value, consent: true, privacy_consent: true,
       viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 } });
     S.timestamps.start = now();
     timer.end('intro', S.timestamps.start);
     if (!DRY_RUN) assignP = registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, lang: S.lang, study_version: STUDY_VERSION, data_version: PR.version, tasks: TASK_IDS, is_test: IS_TEST, is_pilot: S.is_pilot, src: S.src, t_start: S.timestamps.start }));
     scalePage(0);
+  };
+  // 시험 응답(IS_TEST)에서만: 사전 설문을 건너뛰고 연습부터(테스터가 작업 화면만 빠르게 볼 때). 답은 모두 '답하지 않음'·경험 없음으로 채움
+  if (IS_TEST) $('testerSkip').onclick = () => {
+    const t2 = now(), t1 = t2 - 1, t0 = t2 - 2;   // 척도 시각은 지금보다 앞(연습 화면이 바로 열려도 시작 → 척도 → 연습 순서가 맞게)
+    Object.assign(S, { age_range: NO_ANSWER, major: NO_ANSWER, academic_status: NO_ANSWER, robot_exp_kind: '없음', robot_exp_months: 0, robot_use_freq: NO_ANSWER,
+      consent: true, privacy_consent: true, viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 },
+      ati: { ...Object.fromEntries(ATI_PAGE.map((key) => [key, null])), t_shown: t0, t_submit: t1 }, ptt: { ...Object.fromEntries(PTT.items.map(({ key }) => [key, null])), t_shown: t1, t_submit: t2 } });
+    S.timestamps.start = t0;
+    timer.end('intro', t0); timer.start('ati', t0); timer.end('ati', t1); timer.start('ptt', t1); timer.end('ptt', t2);
+    if (!DRY_RUN) assignP = registerStart(JSON.stringify({ session_id: S.session_id, browser_id: S.browser_id, condition: S.condition, lang: S.lang, study_version: STUDY_VERSION, data_version: PR.version, tasks: TASK_IDS, is_test: IS_TEST, is_pilot: S.is_pilot, src: S.src, t_start: S.timestamps.start }));
+    practice();
   };
 }
 
