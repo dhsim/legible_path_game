@@ -3,8 +3,8 @@
   {
    "id": "C1",
    "file": "C1.json",
-   "version": "m0609-4",
-   "hash": "2632769e3aab0dac87eb8fce410b7bbc6712c4c28a978039cbcbd6336c218e31",
+   "version": "m0609-5",
+   "hash": "3a850baebcfa696a6f4f479fff40fb9eadf529b9dd1230a9da40870fae7b50bd",
    "name": {
     "ko": "칼 건네기",
     "en": "Knife hand-over"
@@ -13,8 +13,8 @@
   {
    "id": "C4",
    "file": "C4.json",
-   "version": "m0609-4",
-   "hash": "4c1d166a6acd16642a299a627d76705ba23ae20ba1d33c9a8f8a30d020bb966e",
+   "version": "m0609-5",
+   "hash": "e9ad4e93bc9130d6e79ac08ca0e50bbeeda2440b437d0ac04df4441c9afd0a5f",
    "name": {
     "ko": "침대에 약 가져다주기",
     "en": "Medicine to the bed"
@@ -23,8 +23,8 @@
   {
    "id": "shelf",
    "file": "shelf.json",
-   "version": "m0609-4",
-   "hash": "02cdb6f42323525dc280300a5f71a0b4f723b643fc52d6832f2d28e51daeffba",
+   "version": "m0609-5",
+   "hash": "7a574f61bfc5aa6c529eb8644d9f5b825029cd3cef93260917b62e2a45f9171b",
    "name": {
     "ko": "선반 칸",
     "en": "Shelf bays"
