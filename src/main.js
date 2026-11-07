@@ -231,7 +231,7 @@ function choose({ item, title, sub, data, entry, from }, done) {
   const cands = entry.sets[set_index].map((id) => cardOf(entry, id));
   const perm = shuffle(cands.map((_, i) => i)), colors = shuffle(COLORS);
   const shown = perm.map((ci, pos) => ({ cand_id: cands[ci].id, label: LABELS[pos], color: colors[pos], pos }));
-  view.showCandidates(shown.map((s, k) => ({ id: s.cand_id, q: cands[perm[k]].q, color: s.color })));
+  view.showCandidates(shown.map((s, k) => ({ id: s.cand_id, q: cands[perm[k]].q, common: cands[perm[k]].common, color: s.color })));
   view.highlight(null);
   panel.innerHTML = `<h2>${title}</h2><p class="muted">${sub}</p>` + shown.map((s, k) => cardHtml(s, cands[perm[k]], data.metrics)).join('') +
     `<p class="muted" id="hint">${L.cardHint}</p>${SHOW_NUMBERS ? `<p class="note">${cardNote(data)}</p>` : ''}<p id="err" class="error"></p><button class="primary" id="ok" disabled>${L.confirm}</button>`;
@@ -352,7 +352,7 @@ function segment(i, to, goalPick) {
     rec.order.push(to);
     rec.segments.push({ index: i, from, to, ...goalPick, ...r });
     const c = cands.find((x) => x.id === r.chosen);
-    view.showCandidates([{ id: c.id, q: c.q, color: '#1f2430' }]);
+    view.showCandidates([{ id: c.id, q: c.q, common: c.common, color: '#1f2430' }]);
     panel.innerHTML = `<p class="muted">${L.moving}</p>`;
     view.setPose(goalQ(data, from));
     // 고른 경로는 실제 속도로. 목적지를 다 들르면 다음 작업, 마지막 작업이면 설문
@@ -500,7 +500,7 @@ function result(notice) {
   const replay = (t) => {
     const v = showScene(DATA[t.task_id]), chosen = chosenCards(t);
     v.stop(); v.markOrder(t.order);
-    v.showCandidates(chosen.map((c) => ({ id: c.id, q: c.q, color: '#1f2430' })));
+    v.showCandidates(chosen.map((c) => ({ id: c.id, q: c.q, common: c.common, color: '#1f2430' })));
     const step = (k) => { if (k < chosen.length) { v.setPose(chosen[k].q[0]); v.play(chosen[k], () => step(k + 1), REPLAY_SPEED); } };
     step(0);
   };
