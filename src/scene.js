@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { JOINTS, toolTip } from '../lib/robot.js';
 import { timeProfile, poseAt } from '../lib/timing.js';
 
@@ -12,7 +14,7 @@ let robotModel = null;   // 내려받은 GLB(장면마다 복제해 쓰고, 복�
 const loadRobot = () => (robotModel ??= new Promise((resolve, reject) => new GLTFLoader().load(MODEL_URL, resolve, undefined, reject)));
 // 장애물 kind 별 색(데이터에 color 가 있으면 그 색). 없는 kind 는 회색
 const KIND_COLORS = { post: '#c3cad2', beam: '#c3cad2', hanging: '#7a838e', crate: '#c8a26a' };
-const OTHER_COLOR = '#9aa3ad', PERSON_COLOR = '#d8a47f', TOOL_COLOR = '#3a3f47';
+const OTHER_COLOR = '#8a939d', PERSON_COLOR = '#b98f6b', TOOL_COLOR = '#3a3f47';   // 사람 모형은 나무 마네킹처럼 차분한 색(실제 사람처럼 보이려 하지 않음)
 const toThree = ([x, y, z]) => new THREE.Vector3(x, z, -y);   // 루트 그룹 회전과 같은 변환(카메라용)
 
 // 로봇 팔 관절 계층. 관절 원점은 lib/robot.js 와 같은 값(테스트로 순기구학과 일치를 확인함)
@@ -42,29 +44,71 @@ function label(text) {
 // a→b 를 잇는 봉(로봇 좌표). 충돌 계산과 같은 캡슐(양 끝이 반구) 모양
 function rod(a, b, r, material) {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = new THREE.Vector3().subVectors(B, A);
-  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, d.length(), 4, 12), material);
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, d.length(), 8, 24), material);
   m.position.copy(A).addScaledVector(d, 0.5);
   if (d.lengthSq() > 0) m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
   return m;
 }
-const mat = (color) => new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.6 });
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, metalness: 0.1, roughness: 0.55, ...o });
+// 그림자를 드리우고 받게(작업대·장애물·사람·로봇·툴). 휴대폰 성능을 위해 그림자 지도는 하나(SHADOW_PX)만
+const shade = (o) => { o.traverse((x) => { if (x.isMesh) { x.castShadow = true; x.receiveShadow = true; } }); return o; };
+const SHADOW_PX = 1024;
 // 툴 도형 하나(플랜지 좌표, z 가 툴 축). 모양은 tasks/index.mjs 맨 위
 function toolShape(sh) {
   const m = mat(sh.color || TOOL_COLOR);
-  if (sh.type === 'box') { const o = new THREE.Mesh(new THREE.BoxGeometry(...sh.size), m); o.position.set(...sh.at); return o; }
+  if (sh.type === 'box') { const o = new THREE.Mesh(new RoundedBoxGeometry(...sh.size, 2, Math.min(0.004, Math.min(...sh.size) / 3)), m); o.position.set(...sh.at); return o; }
   if (sh.type === 'sphere') { const o = new THREE.Mesh(new THREE.SphereGeometry(sh.r, 16, 12), m); o.position.set(...sh.at); return o; }
   // cylinder: z0 에서 z1 까지, 반지름 r(z0 쪽) → r1(z1 쪽, 없으면 r)
-  const o = new THREE.Mesh(new THREE.CylinderGeometry(sh.r1 ?? sh.r, sh.r, sh.z1 - sh.z0, 16), m);
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(sh.r1 ?? sh.r, sh.r, sh.z1 - sh.z0, 32), m);
   o.rotation.x = Math.PI / 2; o.position.z = (sh.z0 + sh.z1) / 2;   // three.js 원기둥은 y 축(+y 가 윗면) → 툴 축 z
   return o;
+}
+
+// ---- 장식: 그리기만 하고 충돌·경로·숫자 계산과는 무관(데이터 파일에 없음). 바닥, 작업대 다리, 침대 다리, 앉은 사람의 의자와 다리 ----
+// 치수는 보기 좋게 정한 대략값이라 근거 문헌이 없다(작업대 높이 72cm, 의자 앉는 면 45cm 정도가 되게)
+const FLOOR_Z = -0.72;
+function decorate(root, data) {
+  const wood = mat('#8d6744', { roughness: 0.7 }), metal = mat('#9aa1a8', { metalness: 0.5, roughness: 0.4 });
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64), mat('#d5d9de', { roughness: 0.95 }));
+  floor.position.z = FLOOR_Z; floor.receiveShadow = true; root.add(floor);
+  const leg = (x, y, z0, z1, r, m) => root.add(shade(rod([x, y, z0], [x, y, z1], r, m)));
+  const [sx, sy] = data.base.surface, ix = sx / 2 - 0.06, iy = sy / 2 - 0.06;
+  for (const [x, y] of [[ix, iy], [ix, -iy], [-ix, iy], [-ix, -iy]]) leg(x, y, -0.04, FLOOR_Z, 0.02, metal);   // 작업대 다리
+  for (const b of data.obstacles.boxes) if (b.kind === 'bed') {   // 침대 다리
+    for (const x of [b.min[0] + 0.05, b.max[0] - 0.05]) for (const y of [b.min[1] + 0.05, b.max[1] - 0.05]) leg(x, y, b.min[2], FLOOR_Z, 0.025, metal);
+  }
+  if (data.obstacles.boxes.some((b) => b.kind === 'bed')) return;   // 누운 사람은 침대 위
+  for (const h of data.people) {   // 앉은 사람: 머리 아래(몸통 가운데)에서 로봇 받침 쪽을 앞으로 보고 앉음
+    const head = h.parts.find((o) => o.c);
+    const low = Math.min(...h.parts.map((o) => (o.c ? o.c[2] - o.r : Math.min(o.a[2], o.b[2]) - o.r)));
+    if (!head || low - FLOOR_Z < 0.25) continue;
+    const c = [head.c[0], head.c[1]], f = (() => { const n = Math.hypot(c[0], c[1]) || 1; return [-c[0] / n, -c[1] / n]; })(), side = [-f[1], f[0]];
+    const skin = mat(PERSON_COLOR, { roughness: 0.8, metalness: 0 }), hipZ = low + 0.07;
+    for (const s of [-1, 1]) {
+      const hip = [c[0] + side[0] * s * 0.09, c[1] + side[1] * s * 0.09, hipZ], knee = [hip[0] + f[0] * 0.5, hip[1] + f[1] * 0.5, hipZ];
+      root.add(shade(rod(hip, knee, 0.07, skin)));                                     // 허벅지
+      root.add(shade(rod(knee, [knee[0], knee[1], FLOOR_Z + 0.05], 0.05, skin)));      // 종아리
+    }
+    const seatC = [c[0] + f[0] * 0.15, c[1] + f[1] * 0.15], seat = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.46, 0.04, 2, 0.01), wood);
+    seat.position.set(seatC[0], seatC[1], low - 0.02); seat.rotation.z = Math.atan2(f[1], f[0]); root.add(shade(seat));
+    for (const a of [-1, 1]) for (const bb of [-1, 1]) leg(seatC[0] + f[0] * a * 0.19 + side[0] * bb * 0.19, seatC[1] + f[1] * a * 0.19 + side[1] * bb * 0.19, low - 0.04, FLOOR_Z, 0.015, wood);
+    const back = new THREE.Mesh(new RoundedBoxGeometry(0.04, 0.42, 0.4, 2, 0.01), wood);
+    back.position.set(c[0] - f[0] * 0.2, c[1] - f[1] * 0.2, low + 0.22); back.rotation.z = Math.atan2(f[1], f[0]); root.add(shade(back));
+  }
 }
 
 export function createScene(container, data, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // 사실적인 밝기와 반사: 영화식 톤 매핑 + 방 환경 조명(three.js 에 들어 있는 절차적 환경, 외부 파일 없음) + 부드러운 그림자
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#e9edf2');
+  scene.background = new THREE.Color('#e6eaf0');
+  scene.fog = new THREE.Fog('#e6eaf0', 3.2, 7.5);   // 바닥 끝이 배경으로 흐려지게(카메라는 최대 3.6m)
+  const pmrem = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment(), envRT = pmrem.fromScene(room, 0.04);
+  scene.environment = envRT.texture; scene.environmentIntensity = 0.35; pmrem.dispose(); room.dispose();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 20);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false; controls.minDistance = 0.8; controls.maxDistance = 3.6; controls.maxPolarAngle = Math.PI * 0.49;
@@ -77,8 +121,11 @@ export function createScene(container, data, opts = {}) {
     camera.position.copy(toThree(v.pos)); controls.target.copy(toThree(v.target)); controls.update();
   }
   setView('back');
-  scene.add(new THREE.HemisphereLight('#ffffff', '#8a7f70', 1.3));
-  const sun = new THREE.DirectionalLight('#ffffff', 1.4); sun.position.set(1, 2.5, 1.5); scene.add(sun);
+  scene.add(new THREE.HemisphereLight('#ffffff', '#6f6658', 0.5));
+  // 위쪽 비스듬한 빛 하나가 그림자를 드리운다. 그림자 범위는 작업대 크기에 맞춤(아래에서 정함)
+  const sun = new THREE.DirectionalLight('#fff6ea', 1.7); sun.position.set(1.2, 2.6, 1.0);
+  sun.castShadow = true; sun.shadow.mapSize.set(SHADOW_PX, SHADOW_PX); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.01;
+  scene.add(sun, sun.target);
 
   const root = new THREE.Group();
   root.rotation.x = -Math.PI / 2;   // 로봇 z(위) → three.js y(위)
@@ -86,26 +133,31 @@ export function createScene(container, data, opts = {}) {
 
   // 받침이 놓인 면(로봇 좌표 z=0 이 윗면)
   const [sx, sy] = data.base.surface;
-  const desk = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, 0.04), new THREE.MeshStandardMaterial({ color: '#d9b98c' }));
-  desk.position.z = -0.02; root.add(desk);
+  const desk = new THREE.Mesh(new RoundedBoxGeometry(sx, sy, 0.04, 2, 0.01), mat('#b48a5c', { roughness: 0.75 }));
+  desk.position.z = -0.02; desk.receiveShadow = true; root.add(desk);
+  // 그림자 범위: 작업대와 그 위 사람·장애물이 들어가게(로봇 좌표 xy 반폭 + 여유, 높이 2m)
+  const half = Math.max(sx, sy) / 2 + 0.6, sc = sun.shadow.camera;
+  sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 0.1; sc.far = 8; sc.updateProjectionMatrix();
+  decorate(root, data);
   // 장애물(굵기와 크기는 충돌 계산 값 그대로)
   const colorOf = (o) => o.color || KIND_COLORS[o.kind] || OTHER_COLOR;
-  for (const o of data.obstacles.rods) root.add(rod(o.a, o.b, o.r, mat(colorOf(o))));
+  for (const o of data.obstacles.rods) root.add(shade(rod(o.a, o.b, o.r, mat(colorOf(o), { metalness: 0.3, roughness: 0.45 }))));
   for (const b of data.obstacles.boxes) {
     const size = b.max.map((v, i) => v - b.min[i]);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat(colorOf(b)));
-    m.position.set(...b.min.map((v, i) => v + size[i] / 2)); root.add(m);
+    const m = new THREE.Mesh(new RoundedBoxGeometry(...size, 2, Math.min(0.01, Math.min(...size) / 4)), mat(colorOf(b), { roughness: 0.65 }));
+    m.position.set(...b.min.map((v, i) => v + size[i] / 2)); root.add(shade(m));
   }
-  // 사람 모형: 충돌 계산과 같은 캡슐·구
+  // 사람 모형: 충돌 계산과 같은 캡슐·구(모양은 그대로, 매끈한 곡면과 무광 재질만)
+  const skin = mat(PERSON_COLOR, { roughness: 0.8, metalness: 0 });
   for (const h of data.people) for (const o of h.parts) {
-    if (o.c) { const m = new THREE.Mesh(new THREE.SphereGeometry(o.r, 20, 16), mat(PERSON_COLOR)); m.position.set(...o.c); root.add(m); }
-    else root.add(rod(o.a, o.b, o.r, mat(PERSON_COLOR)));
+    if (o.c) { const m = new THREE.Mesh(new THREE.SphereGeometry(o.r, 32, 24), skin); m.position.set(...o.c); root.add(shade(m)); }
+    else root.add(shade(rod(o.a, o.b, o.r, skin)));
   }
 
   // 로봇 팔: 관절 계층을 먼저 만들고 메시는 내려받는 대로 붙인다
   const arm = buildArm();
   root.add(arm.links[0]);
-  for (const sh of data.tool.shapes) arm.links[6].add(toolShape(sh));
+  for (const sh of data.tool.shapes) arm.links[6].add(shade(toolShape(sh)));
   let disposed = false;
   loadRobot().then((gltf) => {
     if (disposed) return;
@@ -115,7 +167,7 @@ export function createScene(container, data, opts = {}) {
       const k = Number(/^link_(\d)/.exec(o.name)?.[1] ?? /link_(\d)/.exec(o.parent?.name || '')?.[1]);
       if (!(k >= 0 && k <= 6)) continue;
       o.removeFromParent(); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
-      o.userData.shared = true;
+      o.userData.shared = true; o.castShadow = true; o.receiveShadow = true;
       arm.links[k].add(o);
     }
   }, (e) => console.error('robot model failed to load', e));
@@ -147,13 +199,18 @@ export function createScene(container, data, opts = {}) {
     return pts.map((p) => new THREE.Vector3(...p));
   };
   let lines = [];
-  function showCandidates(cands) {   // cands: [{id, q, color}]. 휴대폰에서도 보이게 지름 1cm 관으로 그린다
-    lines.forEach((l) => { root.remove(l); l.geometry.dispose(); l.material.dispose(); }); lines = [];
+  // cands: [{id, q, common, color}]. 휴대폰에서도 보이게 지름 1.2cm 관으로 그리고, 진행 방향 화살표를 카드마다 다른 옮기기 구간(common 사이)의 가운데에 둔다
+  // (모든 카드가 같은 이탈·진입 직선 위에 두면 카드끼리 다른 부분처럼 보이고 목적지 점과 겹침)
+  function showCandidates(cands) {
+    lines.forEach((l) => { root.remove(l); l.geometry.dispose(); l.material.dispose(); l.children.forEach((x) => x.geometry.dispose()); }); lines = [];
     for (const c of cands) {
-      const pts = tipLine(c.q);
-      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * 2, 0.005, 6, false);
-      const l = new THREE.Mesh(tube, new THREE.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.9 }));
-      l.userData.id = c.id; root.add(l); lines.push(l);
+      const pts = tipLine(c.q), curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 2, 0.006, 8, false), new THREE.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.9 }));
+      const [k0, k1] = c.common || [0, c.q.length - 1], i = Math.min(pts.length - 2, Math.round(((k0 + k1) / 2) * 8));   // tipLine 은 저장 점 사이를 8 조각
+      const dir = new THREE.Vector3().subVectors(pts[i + 1], pts[i]).normalize();
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.04, 16), tube.material);   // 재질은 관과 함께 씀(흐리게 할 때 같이 흐려짐)
+      head.position.copy(pts[i]); head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      tube.add(head); tube.userData.id = c.id; root.add(tube); lines.push(tube);
     }
   }
   function highlight(id) {
@@ -209,21 +266,40 @@ export function createScene(container, data, opts = {}) {
     camera.updateProjectionMatrix();
   }
   const ro = new ResizeObserver(resize); ro.observe(container); resize();
+  // 느린 기기 대비: 3D 가 보이기 시작한 뒤 LOW_N 프레임이나 LOW_WAIT ms 중 먼저 오는 때까지 프레임 간격을 모아, 중간값이 LOW_MS 를 넘으면
+  // (약 30fps 아래) 그림자를 끄고 화소 배율을 1로 낮춰 가볍게 그린다(한 번만 판정)
+  const LOW_N = 30, LOW_WAIT = 2000, LOW_MS = 34, gaps = [];
+  let last = null, seen = 0, decided = false;
+  const adapt = (now) => {
+    if (decided) return;
+    if (!container.clientWidth) { last = null; return; }   // 숨긴 동안(첫 화면)은 그리는 비용이 없어 재지 않는다
+    if (last !== null) { gaps.push(now - last); seen += now - last; }
+    last = now;
+    if (gaps.length < LOW_N && seen < LOW_WAIT) return;
+    decided = true;
+    if (gaps.length && [...gaps].sort((a, b) => a - b)[gaps.length >> 1] > LOW_MS) {
+      renderer.shadowMap.enabled = false; renderer.setPixelRatio(1); resize();
+      scene.traverse((o) => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; });
+      console.warn('slow device: shadows off, pixel ratio 1');
+    }
+  };
   renderer.setAnimationLoop((now) => {
     try { anim?.(now); } catch (e) { console.error('path playback failed', e); anim = null; }   // 재생 오류가 화면 갱신을 멈추지 않게
-    controls.update(); renderer.render(scene, camera);
+    adapt(now); controls.update(); renderer.render(scene, camera);
   });
 
   // 장면 정리: 그리기 고리, 크기 감시, 시점 조작, 도형·재질·글자 그림, WebGL 문맥을 모두 놓고 캔버스를 뺀다
   function dispose() {
     disposed = true; stop();
     renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
+    const done = new Set();   // 같은 재질·도형을 여러 물체가 함께 쓰므로 한 번씩만 정리
+    const once = (x) => { if (x && !done.has(x)) { done.add(x); x.map?.dispose(); x.dispose(); } };
     scene.traverse((o) => {
       if (o.userData.shared) return;
-      o.geometry?.dispose();
-      for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); }
+      once(o.geometry);
+      for (const m of [o.material].flat()) once(m);
     });
-    renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+    envRT.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
   }
 
   return { setPose: arm.setPose, markOrder, showCandidates, highlight, play, stop, setView, dispose };

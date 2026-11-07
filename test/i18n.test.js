@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { STR, EN_OPTIONS, TYPES } from '../src/i18n.js';
 import { TYPE_TEXT } from '../src/result_text.js';
 import { METRICS } from '../lib/metrics.js';
-import { LANGS, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_USE_FREQ, PATH_REASONS, ORDER_REASONS, LOOK_AT, ATI, ATTN, ATI_PAGE, PTT } from '../lib/config.js';
+import { LANGS, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_EXPERIENCE_KINDS, ROBOT_USE_FREQ, PATH_REASONS, ORDER_REASONS, LOOK_AT, ATI, ATTN, ATI_PAGE, PTT } from '../lib/config.js';
 
 // 영어 화면에서 빠진 글이 없어야 함(빠지면 화면에 undefined 가 보임). 작업 이름·목적지 이름은 test/tasks.test.js 가 본다
 const shape = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? `array${v.length}` : typeof v === 'object' ? shape(v) : typeof v === 'function' ? `fn${v.length}` : typeof v]));
@@ -14,7 +14,7 @@ test('언어마다 화면 글의 항목과 인자 수가 같음', () => {
 });
 
 test('영어 화면에 선택지, 유형, 결과 글이 모두 있음', () => {
-  for (const v of [...AGE_RANGES, ...MAJORS, ...ACADEMIC_STATUS, ...ROBOT_USE_FREQ, ...PATH_REASONS, ...ORDER_REASONS, ...LOOK_AT]) assert.ok(EN_OPTIONS[v], v);
+  for (const v of [...AGE_RANGES, ...MAJORS, ...ACADEMIC_STATUS, ...ROBOT_EXPERIENCE_KINDS, ...ROBOT_USE_FREQ, ...PATH_REASONS, ...ORDER_REASONS, ...LOOK_AT]) assert.ok(EN_OPTIONS[v], v);
   for (const l of LANGS) for (const k of ['mixed', 'none']) assert.ok(TYPES[l][k]?.name, `${l} ${k}`);
   assert.deepEqual(Object.keys(TYPE_TEXT), LANGS);
   assert.deepEqual(shape(TYPE_TEXT.en), shape(TYPE_TEXT.ko));
