@@ -90,7 +90,7 @@ export const TOOL = {
 // 받는 사람이 어느 손으로든 몸을 움직이지 않고 닿는다(손잡이 가운데가 가까운 쪽 어깨에서 팔 편 길이 armToWrist 안, test/task_C1.test.js 가 검사).
 // ref: Cakmak et al. 2011 §II-B ('the human should not need to move in order to take the object'), CCOHS 위 문서 ('within arm's reach')
 // 좌우로 손 앞까지만 두는 이유: 경유점 툴 방향은 받침에서 바깥쪽(scripts/make_paths.mjs radial)이라, 받침에서 본 사람 몸 폭(±15°, 위팔 바깥 y 0.24m / x 0.9m) 밖
-// 구간에서는 칼끝이 사람을 향하는 후보가 없다. 손 바깥(±0.37m, ±40°)까지 둔 첫 계산에서 그 구간 4묶음의 '칼끝이 사람을 향한 시간'이 모두 0 이었음(측정 2026-10-21)
+// 구간에서는 칼끝이 사람을 향하는 후보가 없다(당시 셋째 숫자, 지금은 tasks/C1/metrics.mjs 의 접근 속도). 손 바깥(±0.37m, ±40°)까지 둔 첫 계산에서 그 구간 4묶음의 '칼끝이 사람을 향한 시간'이 모두 0 이었음(측정 2026-10-21)
 // 높이: 손잡이가 팔꿈치(탁자) 높이에 가깝게 가장 낮게(CCOHS 위 문서 'at or slightly below elbow height'): 칼 충돌 구가 탁자에서 1cm(경로 계산 TABLE_MARGIN)
 // 넘게 뜨는 칼끝 3cm. 손잡이를 어깨 높이로 올린 윗줄도 시험했지만 칼을 아래로 든 M0609 가 공통 직선 끝(10cm 위)까지 닿지 않았음
 // (측정 node line.mjs: 칼끝 0.267m 까지 역기구학 됨, 0.277m 실패 — 팔이 거의 펴짐)
@@ -133,10 +133,10 @@ export default {
   start: { pos: [BLOCK[0], BLOCK[1], BLOCK_H + 0.04], dir: [0, 0, -1] },
   goals: SPOTS.map((y, k) => ({ id: `G${k + 1}`, name: { ko: NAMES.ko[k], en: NAMES.en[k] }, pos: [HAND_X, y, TIP_Z], dir: [0, 0, -1], approach: APPROACH })),
   practice: 'shelf',
-  metrics: ['time_s', 'C1_blade_cm', 'C1_aimed_s'],
+  metrics: ['time_s', 'C1_blade_cm', 'C1_tip_approach_cms'],
   demo: ['start', 'G3'],   // 소개 화면: 칼꽂이에서 가운데 지점으로
   views: {
-    back: { pos: [-1.0, -0.9, 1.25], target: [0.45, 0, 0.15] },
+    back: { pos: [-0.45, -0.85, 1.0], target: [0.42, 0, 0.12] },   // 경로가 크게 보이고 로봇·사람이 함께 들어오게(화면 비교 2026-11-07)
     top: { pos: [0.45, 0, 2.6], target: [0.45, 0, 0.1] },
     side: { pos: [0.45, -2.2, 0.75], target: [0.45, 0, 0.2] },
   },

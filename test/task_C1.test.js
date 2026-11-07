@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import metrics, { segSeg, hitsPerson, rayEnd, RAY_MAX } from '../tasks/C1/metrics.mjs';
+import metrics from '../tasks/C1/metrics.mjs';
+import { METRICS } from '../lib/metrics.js';
 import scene, { D, HAND_X, BODY, SHOULDERS, REACH, GRASP_Z, TOOL } from '../tasks/C1/scene.mjs';
 import { readFileSync } from 'node:fs';
 import { MARGIN, useTask, measure } from '../scripts/make_paths.mjs';
@@ -10,47 +11,18 @@ import { shownValue } from '../lib/metrics.js';
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) < tol;
 const ctx = (o) => ({ t: [], q: [], tip: [], axis: [], moving: [0, 0], sweep: [], spheres: () => [], personPoint: () => null, ...o });
 
-test('segSeg: 두 선분 사이 최소 거리(안쪽 교차, 끝점, 평행, 점)', () => {
-  assert.ok(near(segSeg([-1, 0, 0], [1, 0, 0], [0, -1, 2], [0, 1, 2]), 2));          // 엇갈린 수직 선분: 가운데끼리 2
-  assert.ok(near(segSeg([0, 0, 0], [1, 0, 0], [3, 0, 4], [3, 1, 4]), Math.hypot(2, 4)));   // 가장 가까운 곳이 끝점 (1,0,0)–(3,0,4)
-  assert.ok(near(segSeg([0, 0, 0], [1, 0, 0], [0.5, 3, 0], [2, 3, 0]), 3));             // 평행: 겹치는 구간에서 3
-  assert.ok(near(segSeg([0, 0, 0], [0, 0, 1], [2, 0, 0.5], [2, 0, 0.5]), 2));           // 점(길이 0 선분)
-});
-
-test('rayEnd: 탁자(z=0, base.surface 안)에 막히면 그 점에서, 아니면 RAY_MAX 에서 끝남', () => {
-  assert.deepEqual(rayEnd([0.2, 0, 0.5], [0, 0, -1], [1, 1]), [0.2, 0, 0]);              // 아래로: 탁자 윗면에서 끝
-  assert.deepEqual(rayEnd([0.2, 0, 0.5], [0, 0, 1], [1, 1]), [0.2, 0, 0.5 + RAY_MAX]);   // 위로: 막히지 않음
-  assert.deepEqual(rayEnd([0.9, 0, 0.5], [0, 0, -1], [1, 1]), [0.9, 0, 0.5 - RAY_MAX]);  // 탁자 밖(|x| > 0.5)으로 내려가면 막히지 않음
-});
-
-test('hitsPerson: 반직선이 사람 모형 겉면에 닿을 때만, 탁자에 가린 부분은 빼고', () => {
-  const ball = [{ c: [1, 0, 0.5], r: 0.1 }], surf = [1, 1];
-  assert.equal(hitsPerson([0, 0, 0.5], [1, 0, 0], ball, surf), true);                    // 똑바로 향함
-  assert.equal(hitsPerson([0, 0, 0.5], [-1, 0, 0], ball, surf), false);                  // 반대쪽(반직선은 뒤로 가지 않음)
-  const a = Math.atan2(0.09, 1), b = Math.atan2(0.11, 1);                               // 공 가장자리(반지름 0.1)를 스치는 각도 안팎
-  assert.equal(hitsPerson([0, 0, 0.5], [Math.cos(a), Math.sin(a), 0], ball, surf), true);
-  assert.equal(hitsPerson([0, 0, 0.5], [Math.cos(b), Math.sin(b), 0], ball, surf), false);
-  const lap = [{ c: [0.3, 0, -0.2], r: 0.05 }];                                          // 탁자 아래 부품
-  assert.equal(hitsPerson([0.3, 0, 0.3], [0, 0, -1], lap, surf), false);                 // 탁자에 가려 안 닿음
-  assert.equal(hitsPerson([0.3, 0, 0.3], [0, 0, -1], lap, [0.4, 0.4]), true);            // 탁자가 거기까지 없으면 닿음
-});
-
 test('C1_blade_cm: 옮기는 동안 칼끝과 사람 겉면 최소 거리(cm), 옮기기 밖은 뺌', () => {
   const personPoint = (p) => [1, p[1], p[2]];   // x = 1 인 벽
   const tip = [[0.95, 0, 0], [0.7, 0, 0], [0.8, 0, 0], [0.6, 0, 0]];
   assert.ok(near(metrics.C1_blade_cm.compute(ctx({ tip, moving: [1, 3], personPoint })), 20));   // 0번(5cm)은 공통 구간
 });
 
-test('C1_aimed_s: 칼끝 반직선이 사람에 닿는 시간을 사다리꼴로 더함, 옮기기 밖은 뺌', () => {
-  const at = [1, 0, 0], away = [-1, 0, 0], tip = Array(5).fill([0.2, 0, 0.3]);   // 기본 장면의 사람(x 0.78~1.02)을 +x 로 향하면 닿음
-  assert.equal(hitsPerson(tip[0], at), true);
-  assert.equal(hitsPerson(tip[0], away), false);
-  const t = [0, 0.5, 1.0, 1.5, 2.0], axis = [at, at, away, at, at];
-  // 구간 [0,0.5] 둘 다 닿음 0.5 + [0.5,1] 반 0.25 + [1,1.5] 반 0.25 + [1.5,2] 0.5 = 1.5
-  assert.ok(near(metrics.C1_aimed_s.compute(ctx({ t, tip, axis, moving: [0, 4] })), 1.5));
-  assert.ok(near(metrics.C1_aimed_s.compute(ctx({ t, tip, axis, moving: [3, 4] })), 0.5));
-  // 툴이 아래를 보며 탁자 위에 있으면(건넬 때 자세) 탁자에 막혀 0
-  assert.equal(metrics.C1_aimed_s.compute(ctx({ t: [0, 1], tip: [[HAND_X, 0, 0.13], [HAND_X, 0.1, 0.13]], axis: [[0, 0, -1], [0, 0, -1]], moving: [0, 1] })), 0);
+test('C1_tip_approach_cms: 칼끝이 가장 가까운 사람 쪽으로 다가가는 속도의 최댓값(cm/s), 멀어지면 0, 옮기기 밖은 뺌', () => {
+  const personPoint = (p) => [1, p[1], p[2]];   // x = 1 인 벽
+  const t = [0, 1, 2, 3], tip = [[0.5, 0, 0], [0.6, 0, 0], [0.4, 0, 0], [0.7, 0, 0]];   // 다가감 10cm/s, 멀어짐, 다가감 30cm/s
+  assert.ok(near(metrics.C1_tip_approach_cms.compute(ctx({ t, tip, moving: [0, 3], personPoint })), 30));
+  assert.ok(near(metrics.C1_tip_approach_cms.compute(ctx({ t, tip, moving: [0, 2], personPoint })), 10));   // 마지막 30cm/s 는 옮기기 밖
+  assert.ok(near(metrics.C1_tip_approach_cms.compute(ctx({ t, tip, moving: [0, 3], personPoint })), METRICS.approach_cms.compute(ctx({ t, tip, moving: [0, 3], personPoint }))));
 });
 
 test('장면: 건네는 곳은 받침과 몸통 중심 사이 가운데이고, 손잡이 가운데가 가까운 어깨에서 팔 편 길이 안', () => {
