@@ -8,6 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { JOINTS, toolTip } from '../lib/robot.js';
 import { timeProfile, poseAt } from '../lib/timing.js';
+import { isSoftwareRenderer } from '../lib/gpu.js';
 
 const MODEL_URL = '/models/m0609/m0609.glb';
 let robotModel = null;   // 내려받은 GLB(장면마다 복제해 쓰고, 복제본의 도형·재질은 원본과 같은 것이라 dispose 하지 않음)
@@ -97,18 +98,38 @@ function decorate(root, data) {
   }
 }
 
+// 가볍게 그릴 환경인지: (1) 소프트웨어 그리기(SwiftShader, llvmpipe 등)면 처음부터 그림자, 환경 조명, 안티앨리어싱을 끄고 화소 배율 1 로 그린다.
+// (2) 한 장면이 느리다고 판정되면(아래 adapt) 이후 장면은 처음부터 그림자 없이 화소 배율 1 로 시작한다. 장면마다 다시 재고 재컴파일하지 않게 모듈에 기억한다.
+let softwareGL = null, slowDevice = false;
+function detectSoftwareGL() {
+  if (softwareGL === null) {
+    try {
+      const c = document.createElement('canvas'), gl = c.getContext('webgl2') || c.getContext('webgl'), d = gl?.getExtension('WEBGL_debug_renderer_info');
+      softwareGL = isSoftwareRenderer(d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : '');
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch { softwareGL = false; }
+    if (softwareGL) console.warn('software WebGL renderer: lite rendering (no shadows, no environment light, no antialiasing)');
+  }
+  return softwareGL;
+}
+
 export function createScene(container, data, opts = {}) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const lite = detectSoftwareGL(), low = lite || slowDevice;
+  const renderer = new THREE.WebGLRenderer({ antialias: !lite });
+  renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio, 2));
   // 사실적인 밝기와 반사: 영화식 톤 매핑 + 방 환경 조명(three.js 에 들어 있는 절차적 환경, 외부 파일 없음) + 부드러운 그림자
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.enabled = !low; renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e6eaf0');
   scene.fog = new THREE.Fog('#e6eaf0', 3.2, 7.5);   // 바닥 끝이 배경으로 흐려지게(카메라는 최대 3.6m)
-  const pmrem = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment(), envRT = pmrem.fromScene(room, 0.04);
-  scene.environment = envRT.texture; scene.environmentIntensity = 0.35; pmrem.dispose(); room.dispose();
+  let envRT = null;   // 소프트웨어 그리기에서는 환경 조명을 만들지 않는다(만드는 데 가장 오래 걸림)
+  if (!lite) {
+    const pmrem = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+    envRT = pmrem.fromScene(room, 0.04);
+    scene.environment = envRT.texture; scene.environmentIntensity = 0.35; pmrem.dispose(); room.dispose();
+  }
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 20);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false; controls.minDistance = 0.8; controls.maxDistance = 3.6; controls.maxPolarAngle = Math.PI * 0.49;
@@ -291,13 +312,14 @@ export function createScene(container, data, opts = {}) {
   const LOW_N = 30, LOW_WAIT = 2000, LOW_MS = 34, gaps = [];
   let last = null, seen = 0, decided = false;
   const adapt = (now) => {
-    if (decided) return;
+    if (decided || low) return;   // 이미 가볍게 그리는 중이면 다시 재지 않는다
     if (!container.clientWidth) { last = null; return; }   // 숨긴 동안(첫 화면)은 그리는 비용이 없어 재지 않는다
     if (last !== null) { gaps.push(now - last); seen += now - last; }
     last = now;
     if (gaps.length < LOW_N && seen < LOW_WAIT) return;
     decided = true;
     if (gaps.length && [...gaps].sort((a, b) => a - b)[gaps.length >> 1] > LOW_MS) {
+      slowDevice = true;
       renderer.shadowMap.enabled = false; renderer.setPixelRatio(1); resize();
       scene.traverse((o) => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; });
       console.warn('slow device: shadows off, pixel ratio 1');
@@ -319,7 +341,7 @@ export function createScene(container, data, opts = {}) {
       once(o.geometry);
       for (const m of [o.material].flat()) once(m);
     });
-    envRT.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+    envRT?.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
   }
 
   return { setPose: arm.setPose, markOrder, showCandidates, highlight, play, stop, togglePause, isPaused: () => paused, setView, dispose };
