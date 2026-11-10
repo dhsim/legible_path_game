@@ -31,9 +31,9 @@ export const STR = {
   ko: {
     title: '로봇 경로 고르기',
     intro: (t, n, m) => `로봇 팔이 갈 다음 목적지를 화면에서 눌러 정하고, 그곳까지 어떤 경로로 갈지 골라 주세요. 약 ${m}분 걸립니다.`,
-    note: '로봇이 움직일 경로를 고를 때 사람들이 이동 시간, 움직임, 사람과의 거리 같은 것 중 무엇을 중요하게 보는지 알아보는 연구입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 고른 경로와 답, 단계별 시각, 나이대·분야·로봇 경험 같은 답을 이 연구에만 쓰려고 저장하고, 참여한 날부터 1년 보관한 뒤 연구팀이 지웁니다(아래에서 자세히). 문의: 담당 교수 taerykim@yonsei.ac.kr. 이름이나 연락처는 쓰지 마세요.',
+    note: '로봇이 움직일 경로를 고를 때 사람들이 이동 시간, 움직임, 사람과의 거리 같은 것 중 무엇을 중요하게 보는지 알아보는 연구입니다. 참여는 자유이고 언제든 그만둘 수 있습니다. 고른 경로와 답, 단계별 시각, 나이대·분야·로봇 경험 같은 답을 이 연구에만 쓰려고 저장하고, 참여한 날부터 1년 보관한 뒤 연구팀이 지웁니다(아래에서 자세히). 문의: 연구팀 eaudechance@yonsei.ac.kr. 이름이나 연락처는 쓰지 마세요.',
     privacyInfo: '저장하는 정보 자세히 보기',
-    privacyDetails: '나이대, 지금 배우거나 일하는 분야, 학적, 로봇 경험(종류, 기간, 빈도), 게임 전에 묻는 기술과 자동화에 대한 문항의 답, 고른 경로와 답, 단계별 시각, 화면 크기와 브라우저 종류, 이 브라우저에 만든 무작위 번호를 저장합니다. 시작하면 끝까지 하지 않아도 시작했다는 기록이 남습니다. IP 주소는 저장하지 않습니다. 저장한 정보는 이 연구에만 쓰고, 참여한 날부터 1년 보관한 뒤 연구팀이 지웁니다. 문의는 담당 교수 이메일(taerykim@yonsei.ac.kr)로 해 주세요.',
+    privacyDetails: '나이대, 지금 배우거나 일하는 분야, 학적, 로봇 경험(종류, 기간, 빈도), 게임 전에 묻는 기술과 자동화에 대한 문항의 답, 고른 경로와 답, 단계별 시각, 화면 크기와 브라우저 종류, 이 브라우저에 만든 무작위 번호를 저장합니다. 시작하면 끝까지 하지 않아도 시작했다는 기록이 남습니다. IP 주소는 저장하지 않습니다. 저장한 정보는 이 연구에만 쓰고, 참여한 날부터 1년 보관한 뒤 연구팀이 지웁니다. 문의는 연구팀 이메일(eaudechance@yonsei.ac.kr)로 해 주세요.',
     simulationNotice: '3D 화면이 움직여 어지럽거나 눈이 피로하면 언제든 화면을 닫아 그만둘 수 있습니다.',
     consent: '만 19세 이상이며, 위 안내를 읽고 연구 참여에 동의합니다.',
     privacyConsent: '위에 적힌 정보를 저장하고 이 연구에만 쓰는 데 동의합니다.',
@@ -134,9 +134,9 @@ export const STR = {
   en: {
     title: 'Pick a Robot Route',
     intro: (t, n, m) => `Tap the robot arm's next goal in the scene to set it, then choose the route it takes to get there. It takes about ${m} minutes.`,
-    note: 'This study looks at what people care about most, such as travel time, motion, or distance from people, when choosing the route a robot will take. Taking part is voluntary, and you can stop at any time. We save your route choices and answers, the time of each step, and answers such as your age group, field, and robot experience, only for this study, and the research team deletes them one year after the day you take part (details below). Questions: the course professor, taerykim@yonsei.ac.kr. Please do not enter your name or contact details.',
+    note: 'This study looks at what people care about most, such as travel time, motion, or distance from people, when choosing the route a robot will take. Taking part is voluntary, and you can stop at any time. We save your route choices and answers, the time of each step, and answers such as your age group, field, and robot experience, only for this study, and the research team deletes them one year after the day you take part (details below). Questions: the research team, eaudechance@yonsei.ac.kr. Please do not enter your name or contact details.',
     privacyInfo: 'What we save',
-    privacyDetails: 'We save your age group, the field you currently study or work in, academic status, robot experience (kind, how long, how often), your answers to the questions about technology and automation before the game, the routes and answers you choose, the time of each step, your screen size and browser type, and a random number created in this browser. Once you start, a record that you started is kept even if you do not finish. IP addresses are not saved. The information is used only for this study, and the research team deletes it one year after the day you take part. For questions, email the course professor at taerykim@yonsei.ac.kr.',
+    privacyDetails: 'We save your age group, the field you currently study or work in, academic status, robot experience (kind, how long, how often), your answers to the questions about technology and automation before the game, the routes and answers you choose, the time of each step, your screen size and browser type, and a random number created in this browser. Once you start, a record that you started is kept even if you do not finish. IP addresses are not saved. The information is used only for this study, and the research team deletes it one year after the day you take part. For questions, email the research team at eaudechance@yonsei.ac.kr.',
     simulationNotice: 'If the moving 3D view makes you dizzy or tires your eyes, you can close the page and stop at any time.',
     consent: 'I am 19 or older, I have read the information above, and I agree to take part in this study.',
     privacyConsent: 'I agree that the information listed above is saved and used only for this study.',
