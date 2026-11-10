@@ -222,12 +222,12 @@ export function createScene(container, data, opts = {}) {
   let anim = null, current = null, finishTimer = null, paused = false;
   const profiles = new Map();
   const profile = (c) => { if (!profiles.has(c.id)) profiles.set(c.id, timeProfile(c.q)); return profiles.get(c.id); };
-  function play(c, onDone, speed = 1) {   // c: { id, q } (카드나 소개 경로)
-    const prof = profile(c), dur = prof.denseT[prof.denseT.length - 1] / speed, token = {};
+  function play(c, onDone, speed = 1, pausable = true) {   // c: { id, q } (카드나 소개 경로). pausable=false: 참가자가 시작하지 않은 자동 재생(일시정지 버튼을 보이지 않음)
+    const prof = profile(c), dur = prof.denseT[prof.denseT.length - 1] / speed, token = { pausable };
     let t0 = performance.now(), pausedAt = null;
     clearTimeout(finishTimer); paused = false;
     current = token;
-    opts.onPlaybackState?.('playing');
+    opts.onPlaybackState?.(pausable ? 'playing' : 'auto');
     const finish = () => {
       if (current !== token) return;   // 그 사이 다른 재생이 시작됨
       clearTimeout(finishTimer); current = null; anim = null; paused = false;
@@ -254,7 +254,7 @@ export function createScene(container, data, opts = {}) {
   // 재생 중단: 남은 프레임과 완료 콜백을 무효로 한다(화면을 넘길 때 이전 재생이 팔을 끌고 가지 않게)
   function stop() { clearTimeout(finishTimer); current = null; anim = null; paused = false; opts.onPlaybackState?.('idle'); }
   function togglePause() {
-    if (!current) return false;
+    if (!current?.pausable) return false;
     if (paused) current.resume(); else current.pause();
     return paused;
   }
