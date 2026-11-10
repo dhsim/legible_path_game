@@ -5,6 +5,8 @@ body { margin: 0; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", 
 #view canvas { display: block; touch-action: none; }
 .views { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; }
 .views button { font-size: 12px; padding: 6px 8px; border-radius: 8px; opacity: 0.9; }
+.views .pause-motion { background: #fff7e8; border-color: #d9a552; font-weight: 700; }
+.views .pause-motion:disabled { display: none; }
 #panel { padding: 16px 16px 40px; max-width: 640px; margin: 0 auto; }
 .lang { display: flex; justify-content: flex-end; gap: 6px; }
 .lang button { font-size: 14px; padding: 6px 12px; }
@@ -51,3 +53,5 @@ button:disabled { opacity: 0.4; }
 @media (max-height: 520px) {
   #view { position: relative; height: 45vh; min-height: 0; }
 }
+.debrief { padding: 2px 12px; border-left: 3px solid #5b78a6; background: #f3f6fb; color: #394150; }
+.debrief p { margin: 10px 0; font-size: 14px; line-height: 1.6; }

@@ -90,13 +90,21 @@ let view = null, viewData = null;
 function showScene(data) {
   if (viewData !== data) {
     view?.dispose();
-    view = createScene($('view'), data, { onGoalTap: () => goalTap, onViewChange: () => { viewChanges += 1; } });
+    view = createScene($('view'), data, {
+      onGoalTap: () => goalTap,
+      onViewChange: () => { viewChanges += 1; },
+      onPlaybackState: (state) => {   // 재생 중일 때만 일시정지 버튼을 보인다
+        const b = $('pauseMotion'); if (!b) return;
+        b.disabled = state === 'idle'; b.textContent = state === 'paused' ? L.resumeMotion : L.pauseMotion;
+      },
+    });
     viewData = data;
   }
   return view;
 }
-$('view').insertAdjacentHTML('beforeend', '<div class="views"><button data-v="back"></button><button data-v="top"></button><button data-v="side"></button></div>');
+$('view').insertAdjacentHTML('beforeend', '<div class="views"><button data-v="back"></button><button data-v="top"></button><button data-v="side"></button><button id="pauseMotion" class="pause-motion" disabled></button></div>');
 $('view').querySelectorAll('.views button').forEach((b) => { b.onclick = () => { viewChanges += 1; view.setView(b.dataset.v); }; });
+$('pauseMotion').onclick = () => view.togglePause();
 // 첫 화면과 게임 전 질문에는 3D 를 숨기고 연습부터 보여 준다(휴대폰에서 설문 글이 3D 에 가려 잘리지 않게, 팀 의견 2026-11-03).
 // 작업 순서(AB/BA)도 동의하고 시작한 뒤에 정해지므로 첫 화면에 한 작업 장면을 미리 보여 주지 않는다.
 showScene(PR);
@@ -107,7 +115,8 @@ function setLang(l) {
   document.documentElement.lang = l; document.title = L.title;
   for (const d of Object.values(DATA)) d.goals.forEach((g) => { g.label = g.name[l]; });
   view.markOrder(cur ? cur.rec.order : []);
-  $('view').querySelectorAll('.views button').forEach((b) => { b.textContent = L.views[b.dataset.v]; });
+  $('view').querySelectorAll('.views button[data-v]').forEach((b) => { b.textContent = L.views[b.dataset.v]; });
+  $('pauseMotion').textContent = view.isPaused() ? L.resumeMotion : L.pauseMotion;
 }
 setLang(lang);
 
@@ -494,6 +503,7 @@ function result(notice) {
     ${S.tasks.map((t) => `<p>${finalRoute(t)}</p>`).join('')}
     ${S.tasks.map((t, i) => `<button class="replay" data-i="${i}">${L.replay(esc(DATA[t.task_id].name[lang]), REPLAY_SPEED)}</button>`).join(' ')}
     ${text ? `<h3>${L.aboutTitle}</h3>${text.about.map((p) => `<p>${esc(p)}</p>`).join('')}` : ''}
+    <h3>${L.debriefTitle}</h3><div class="debrief">${L.debrief.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
     <p class="note">${L.disclaimer}</p></div>
     <p class="muted">${esc(notice || L.thanks)}</p>`;
   // 최종 경로 다시 보기: 그 작업 장면으로 바꿔 고른 경로를 이어서 재생

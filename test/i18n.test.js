@@ -51,9 +51,18 @@ test('소개문과 작업 제목에 전체 작업 수가 나오지 않음', () =
 });
 
 // 동의 안내에 보관 기간과 문의처가 두 언어 모두 보이는 글(note)과 저장 정보 자세히(privacyDetails)에 있어야 함
-test('동의 안내에 보관 기간(1년)과 담당 교수 문의처가 있음', () => {
+test('동의 안내에 보관 기간(1년)과 연구팀 문의처가 있음', () => {
   for (const l of LANGS) for (const k of ['note', 'privacyDetails']) {
-    assert.ok(STR[l][k].includes('taerykim@yonsei.ac.kr'), `${l}.${k} contact`);
+    assert.ok(STR[l][k].includes('eaudechance@yonsei.ac.kr'), `${l}.${k} contact`);
     assert.ok(l === 'ko' ? STR[l][k].includes('1년') : /one year/.test(STR[l][k]), `${l}.${k} retention`);
   }
+});
+
+// pause/resume button labels and the after-finish study notice exist in both languages
+test('pause labels and debrief exist in both languages, debrief has the same number of paragraphs', () => {
+  for (const l of LANGS) {
+    assert.ok(STR[l].pauseMotion && STR[l].resumeMotion, l + ' pause labels');
+    assert.ok(STR[l].debriefTitle && Array.isArray(STR[l].debrief) && STR[l].debrief.length > 0, l + ' debrief');
+  }
+  assert.equal(STR.ko.debrief.length, STR.en.debrief.length);
 });
