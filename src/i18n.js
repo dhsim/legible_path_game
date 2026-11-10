@@ -123,6 +123,13 @@ export const STR = {
     disclaimer: '이번 경로 선택을 요약한 것이며, 성격이나 실제 안전성을 잰 검사는 아닙니다.',
     thanks: '참여해 주셔서 고맙습니다.',
     views: { back: '뒤에서', top: '위에서', side: '옆에서' },
+    pauseMotion: '일시정지', resumeMotion: '계속',
+    debriefTitle: '연구 안내',
+    debrief: [
+      '이 연구는 로봇 팔의 경로를 고를 때 사람들이 이동 시간, 움직임, 장애물이나 사람과의 거리 같은 것 중 무엇을 중요하게 보는지 알아보기 위한 것입니다. 모든 참가자에게 경로 카드의 수치를 보여 주었고, 작업 순서만 참가자마다 다르게 정해집니다.',
+      '화면의 로봇과 경로는 모두 시뮬레이션입니다. 실제 로봇의 모터 토크, 충돌 위험이나 안전성을 측정한 결과가 아닙니다.',
+      '위 결과는 이번 경로 선택을 요약한 것이며, 성격검사나 능력평가가 아닙니다.',
+    ],
   },
   en: {
     title: 'Pick a Robot Route',
@@ -219,5 +226,12 @@ export const STR = {
     disclaimer: 'This summarizes your route choices this round. It is not a test of personality or of real-world safety.',
     thanks: 'Thank you for taking part.',
     views: { back: 'Back', top: 'Top', side: 'Side' },
+    pauseMotion: 'Pause', resumeMotion: 'Resume',
+    debriefTitle: 'About this study',
+    debrief: [
+      'This study looks at which things people weigh when they choose a robot arm route, such as travel time, motion, and distance to obstacles or people. Every participant saw the route-card numbers; only the order of the tasks differs between participants.',
+      'The robot and routes on screen are simulations. They do not measure real motor torque, collision risk, or robot safety.',
+      'The result above only summarizes your route choices this session. It is not a personality or ability assessment.',
+    ],
   },
 };

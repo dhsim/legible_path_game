@@ -219,25 +219,45 @@ export function createScene(container, data, opts = {}) {
 
   // 경로 재생: 경로 계산과 같은 시간 배분(lib/timing.js)으로 가감속까지 그대로 재생한다(speed 배속).
   // 화면이 가려져 프레임이 멈춰도 정해진 시간 뒤 타이머로 마무리한다.
-  let anim = null, current = null;
+  let anim = null, current = null, finishTimer = null, paused = false;
   const profiles = new Map();
   const profile = (c) => { if (!profiles.has(c.id)) profiles.set(c.id, timeProfile(c.q)); return profiles.get(c.id); };
   function play(c, onDone, speed = 1) {   // c: { id, q } (카드나 소개 경로)
-    const prof = profile(c), t0 = performance.now(), dur = prof.denseT[prof.denseT.length - 1] / speed, token = {};
+    const prof = profile(c), dur = prof.denseT[prof.denseT.length - 1] / speed, token = {};
+    let t0 = performance.now(), pausedAt = null;
+    clearTimeout(finishTimer); paused = false;
     current = token;
+    opts.onPlaybackState?.('playing');
     const finish = () => {
       if (current !== token) return;   // 그 사이 다른 재생이 시작됨
-      current = null; anim = null; arm.setPose(c.q[c.q.length - 1]); onDone?.();
+      clearTimeout(finishTimer); current = null; anim = null; paused = false;
+      arm.setPose(c.q[c.q.length - 1]); opts.onPlaybackState?.('idle'); onDone?.();
     };
     anim = (now) => {
+      if (paused) return;   // 일시정지 중에는 팔을 그 자리에 둔다
       const sec = Math.min(Math.max((now - t0) / 1000, 0), dur) * speed;
       arm.setPose(poseAt(prof, sec));
       if (sec >= dur * speed) finish();
     };
-    setTimeout(finish, dur * 1000 + 300);
+    finishTimer = setTimeout(finish, dur * 1000 + 300);
+    // 일시정지: 멈춘 시간만큼 시작 시각을 뒤로 밀어, 계속하면 멈춘 자리부터 이어서 재생한다.
+    token.pause = () => {
+      if (paused) return;
+      paused = true; pausedAt = performance.now(); clearTimeout(finishTimer); opts.onPlaybackState?.('paused');
+    };
+    token.resume = () => {
+      if (!paused) return;
+      const now = performance.now(); t0 += now - pausedAt; paused = false;
+      finishTimer = setTimeout(finish, Math.max(0, dur * 1000 - (now - t0)) + 300); opts.onPlaybackState?.('playing');
+    };
   }
   // 재생 중단: 남은 프레임과 완료 콜백을 무효로 한다(화면을 넘길 때 이전 재생이 팔을 끌고 가지 않게)
-  function stop() { current = null; anim = null; }
+  function stop() { clearTimeout(finishTimer); current = null; anim = null; paused = false; opts.onPlaybackState?.('idle'); }
+  function togglePause() {
+    if (!current) return false;
+    if (paused) current.resume(); else current.pause();
+    return paused;
+  }
   arm.setPose(data.start.q);
 
   // 목적지 누르기: 누른 점에서 화면상 가장 가까운 목적지(TAP_PX 이내). 휴대폰 손가락 크기에 맞춤
@@ -302,5 +322,5 @@ export function createScene(container, data, opts = {}) {
     envRT.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
   }
 
-  return { setPose: arm.setPose, markOrder, showCandidates, highlight, play, stop, setView, dispose };
+  return { setPose: arm.setPose, markOrder, showCandidates, highlight, play, stop, togglePause, isPaused: () => paused, setView, dispose };
 }

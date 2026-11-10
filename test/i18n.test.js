@@ -57,3 +57,12 @@ test('동의 안내에 보관 기간(1년)과 담당 교수 문의처가 있음'
     assert.ok(l === 'ko' ? STR[l][k].includes('1년') : /one year/.test(STR[l][k]), `${l}.${k} retention`);
   }
 });
+
+// pause/resume button labels and the after-finish study notice exist in both languages
+test('pause labels and debrief exist in both languages, debrief has the same number of paragraphs', () => {
+  for (const l of LANGS) {
+    assert.ok(STR[l].pauseMotion && STR[l].resumeMotion, l + ' pause labels');
+    assert.ok(STR[l].debriefTitle && Array.isArray(STR[l].debrief) && STR[l].debrief.length > 0, l + ' debrief');
+  }
+  assert.equal(STR.ko.debrief.length, STR.en.debrief.length);
+});
