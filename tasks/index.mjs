@@ -25,6 +25,8 @@
 //   start         { pos, dir }: 출발 자세(툴 끝 위치, 툴 축 방향). 역기구학으로 자세를 찾는다
 //   goals         정확히 5개 [{ id, name: { ko, en }, pos, dir, approach }]: approach(m) = 툴 축을 따라 넣고 빼는 공통 직선 길이(0 이면 없음)
 //                 id 는 'start', 'practice' 가 아닌 글자. name 은 화면 이름표(영어는 카드 이름 A/B/C 와 겹치지 않게)
+//   deliver       (선택) 목적지 id 하나. 있으면 참가자는 나머지 목적지(물건)의 순서만 고르고, 로봇은 물건을 하나 집을 때마다 이 목적지로 가져간다
+//                 (출발 → 물건 → deliver → 물건 → … → deliver, 물건 → deliver 구간도 경로 카드를 고름). 없으면 목적지 5곳을 한 번씩 고름
 //   practice      'shelf' (모든 작업이 shelf 의 연습 한 화면을 함께 씀. shelf 만 { from, to } 를 가짐)
 //   metrics       정확히 3개, 첫 번째는 'time_s'(작업끼리 시간 가중치를 비교). lib/metrics.js 의 key 나 이 작업 metrics.mjs 의 key
 //   demo          ['start' | 목적지 id, 목적지 id]: 소개 화면에서 반복 재생할 구간(관절 보간 경로, 안 되면 처음 되는 후보)
