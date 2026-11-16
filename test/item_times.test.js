@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createItemTimer, validateItemTimes, pickItemTimes, itemNames, timingCols, QUESTIONS } from '../lib/item_times.js';
-import { SHEET_GOALS, MAX_TASKS, PRACTICE_TASK } from '../lib/config.js';
-import { SHEET_HEADERS } from '../lib/validate.js';
+import { SHEET_SEGMENTS, MAX_TASKS, PRACTICE_TASK } from '../lib/config.js';
+import { SHEET_HEADERS, legsOf } from '../lib/validate.js';
 
 const T = 1.79e12;
 const clock = () => { let t = T; return { now: () => t, tick: (ms) => { t += ms; } }; };
@@ -28,6 +28,15 @@ test('기록기: 질문마다 처음 답, 마지막 답, 화면이 열린 뒤 �
 const full = (goals) => ({
   item_times: itemNames(goals).map((item, k) => ({ item, t_start: T + k * 1000, t_end: T + k * 1000 + 900, ms: 900 })),
   q_times: { age_range: { t_first: T + 10, t_last: T + 20, ms: 20 } },
+});
+
+test('deliver 로 가는 구간은 목적지 정하기 화면 없이 경로 고르기만(구간 번호는 그대로)', () => {
+  const names = itemNames([[true, false, true, false]]).filter((n) => n.startsWith('task1_'));
+  assert.deepEqual(names, ['task1_intro', 'task1_goal_1', 'task1_route_1', 'task1_route_2', 'task1_goal_3', 'task1_route_3', 'task1_route_4']);
+  assert.deepEqual(itemNames([2]), itemNames([[true, true]]));
+  const legs = [true, false, true, false];
+  assert.deepEqual(check(full([legs]), [legs]), []);
+  assert.ok(check(full([4]), [legs]).includes('item_times invalid'));   // 없는 화면(task1_goal_2)의 기록은 받지 않음
 });
 
 test('검사: 정상, 확인 문제는 없어도 됨', () => {
@@ -65,14 +74,15 @@ test('시트 열: 화면마다 ms, 시작, 끝. 질문마다 ms, 처음, 마지�
   const d = pickItemTimes(full([2, 2]));
   assert.equal(cols.find(([k]) => k === 'ms_practice')[1](d), 900);
   assert.equal(cols.find(([k]) => k === 'ms_q_clarity')[1](d), undefined);
-  assert.ok(SHEET_HEADERS.submissions.includes(`ms_task${MAX_TASKS}_route_${SHEET_GOALS}`));
+  assert.ok(SHEET_HEADERS.submissions.includes(`ms_task${MAX_TASKS}_route_${SHEET_SEGMENTS}`) && SHEET_HEADERS.submissions.includes(`ms_task${MAX_TASKS}_goal_${SHEET_SEGMENTS}`));
 });
 
-// 등록된 작업 데이터(public/data/tasks/)와 맞춰 본다: 시트 열은 가장 많은 목적지 수만큼, 확인 문제 질문은 연습 작업 카드의 지표 key
+// 등록된 작업 데이터(public/data/tasks/)와 맞춰 본다: 시트 열은 가장 많은 구간 수만큼, 확인 문제 질문은 연습 작업 카드의 지표 key
 const read = (f) => JSON.parse(readFileSync(new URL(`../public/data/tasks/${f}`, import.meta.url), 'utf8'));
 const datas = Object.fromEntries(read('index.json').tasks.map((t) => [t.id, read(t.file)]));
-test('시트의 작업당 목적지 수가 등록된 작업의 가장 많은 목적지 수와 같음', () => {
-  assert.equal(SHEET_GOALS, Math.max(...Object.values(datas).map((d) => d.goals.length)));
+test('시트의 작업당 구간 수가 등록된 작업의 가장 많은 구간 수와 같음(deliver 가 있으면 물건마다 두 구간)', () => {
+  const legs = (d) => legsOf(d.goals.map((g) => g.id).filter((id) => id !== d.deliver), d.deliver).length;
+  assert.equal(SHEET_SEGMENTS, Math.max(...Object.values(datas).map(legs)));
 });
 test('확인 문제 질문이 연습 작업 카드의 지표와 같음', () => {
   assert.deepEqual(QUESTIONS.check, datas[PRACTICE_TASK].metrics.map((m) => m.key));

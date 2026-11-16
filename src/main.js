@@ -1,5 +1,6 @@
 // 게임 진행: 시작(참가자 정보, 동의) → 게임 전 척도 두 화면(ATI + 지시 응답 문항, 자동화 신뢰 성향) → 연습 1구간(모든 작업이 shelf 의 연습을 함께 씀) → 작업 순서 배정 →
-//   작업마다 [소개(장면 + 소개 애니메이션 + 글) → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택) × 목적지 5곳] →
+//   작업마다 [소개(장면 + 소개 애니메이션 + 글) → (화면에서 다음 목적지를 정하기 → 그 구간 경로 선택) × 목적지 5곳
+//   (deliver 가 있는 작업은 물건 4개마다: 물건 정하기 → 물건까지 경로 선택 → deliver 까지 경로 선택)] →
 //   설문 → 확인 문제(숫자를 보여 준 조건만, 연습 카드) → 제출 → 성향 결과(작업들을 합쳐 지표 key 마다)
 import { createScene } from './scene.js';
 import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_MONTHS_MAX, ROBOT_EXPERIENCE_KINDS, ROBOT_USE_FREQ, ATI_PAGE, PTT,
@@ -7,7 +8,7 @@ import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC
 import { tendency } from '../lib/scoring.js';
 import { TYPE_TEXT } from './result_text.js';
 import { STR, EN_OPTIONS, TYPES } from './i18n.js';
-import { validateSubmission, orderTasks, isMonths } from '../lib/validate.js';
+import { validateSubmission, orderTasks, isMonths, legsOf } from '../lib/validate.js';
 import { createItemTimer } from '../lib/item_times.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
@@ -83,6 +84,8 @@ let cur = null;   // 지금 하는 작업 { data, rec(S.tasks 의 기록) }
 const goalName = (data, id) => (id === 'start' ? L.startName : data.goals.find((g) => g.id === id).label);
 const goalQ = (data, id) => (id === 'start' ? data.start.q : data.goals.find((g) => g.id === id).q);
 const cardOf = (entry, id) => entry.cards.find((c) => c.id === id);
+const picksOf = (data) => data.goals.map((g) => g.id).filter((id) => id !== data.deliver);   // 참가자가 고르는 목적지(deliver 는 로봇이 알아서 감)
+const lastStop = (rec) => rec.segments.at(-1)?.to ?? 'start';   // 지금 로봇이 있는 곳
 
 // 3D 화면: 작업이 바뀌면 이전 장면을 정리하고 새로 만든다. 시점 버튼(틀에 가려 안 보일 때)은 화면 칸에 한 번만 붙인다
 let goalTap = null, viewChanges = 0;   // viewChanges: 지금 화면에서 시점을 바꾼 횟수(끌기, 시점 버튼)
@@ -317,24 +320,26 @@ function taskIntro() {
   const demo = data.demo && { id: 'demo', q: data.demo.q };
   const loop = () => { v.setPose(demo.q[0]); v.play(demo, () => { rec.intro_played_full = true; loop(); }); };
   if (demo) loop();
-  $('go').onclick = () => { rec.t_intro_ack = now(); timer.end(`task${rec.position + 1}_intro`, rec.t_intro_ack); v.stop(); pickGoal(0); };
+  $('go').onclick = () => { rec.t_intro_ack = now(); timer.end(`task${rec.position + 1}_intro`, rec.t_intro_ack); v.stop(); pickGoal(); };
 }
 
 // 다음 목적지 정하기: 위 화면에서 아직 안 들른 목적지를 누르고 "이 목적지로 가기"로 확정하면 그 구간의 카드가 나온다.
 // 확정 전에는 다른 목적지로 바꿀 수 있고(순서를 고민할 수 있게), 눌러 본 목적지와 시각을 goal_events 에 남긴다.
 // 카드는 확정한 뒤에만 보이므로, 카드를 보고 목적지를 바꾸는 일(보여 줄 카드 묶음을 스스로 고르는 일)은 생기지 않는다.
-function pickGoal(i) {
-  const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
+// deliver 가 있는 작업은 물건만 고르고(deliver 를 누르면 안내), 물건 구간 다음에 deliver 로 가는 구간이 이어진다(segment).
+function pickGoal() {
+  const { data, rec } = cur, i = rec.segments.length, from = lastStop(rec), picks = picksOf(data);
   view.stop(); view.showCandidates([]); view.markOrder(rec.order); view.setPose(goalQ(data, from));
-  const left = data.goals.filter((g) => !rec.order.includes(g.id)).map((g) => esc(g.label)).join(', ');
-  panel.innerHTML = `<h2>${L.goalTitle(i + 1, data.goals.length)}</h2>
-    <p>${L.goalAsk(left)}</p>
+  const left = picks.filter((id) => !rec.order.includes(id)).map((id) => esc(goalName(data, id))).join(', ');
+  panel.innerHTML = `<h2>${L.goalTitle(rec.order.length + 1, picks.length)}</h2>
+    <p>${data.deliver ? L.goalAskDeliver(left, esc(goalName(data, data.deliver))) : L.goalAsk(left)}</p>
     <p class="muted">${L.goalHelp}</p><p id="picked"></p><p id="err" class="error"></p>
     <button class="primary" id="go" disabled>${L.goalGo}</button>`;
   const t_goal_shown = now(), hidden0 = S.hidden_ms, goal_events = [];
   timer.start(`task${rec.position + 1}_goal_${i + 1}`, t_goal_shown);
   viewChanges = 0;
   goalTap = (id) => {
+    if (id === data.deliver) { $('err').textContent = L.errDeliver(esc(goalName(data, id))); return; }
     if (rec.order.includes(id)) { $('err').textContent = L.errVisited; return; }
     if (goal_events.at(-1)?.to === id) return;   // 지금 고른 목적지
     if (goal_events.length >= MAX_PLAYS) { $('err').textContent = L.errSwitchLimit; return; }
@@ -350,22 +355,28 @@ function pickGoal(i) {
     goalTap = null;
     const t_goal_commit = now();
     timer.end(`task${rec.position + 1}_goal_${i + 1}`, t_goal_commit);
-    segment(i, to, { t_goal_shown, t_goal_commit, goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
+    segment(to, { t_goal_shown, t_goal_commit, goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
   };
 }
 
-function segment(i, to, goalPick) {
-  const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
+// 구간 경로 고르기. 지금 있는 곳에서 to 까지. deliver 로 가는 구간은 목적지를 고르지 않으므로 goalPick 이 빈 기록(시각 둘이 같음, lib/validate.js)
+function segment(to, goalPick) {
+  const { data, rec } = cur, i = rec.segments.length, from = lastStop(rec), n = legsOf(picksOf(data), data.deliver).length;
   const entry = data.segments[`${from}>${to}`];
-  choose({ item: `task${rec.position + 1}_route_${i + 1}`, title: L.segTitle(i + 1, data.goals.length, esc(goalName(data, from)), esc(goalName(data, to))), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from) }, (r, cands) => {
-    rec.order.push(to);
+  choose({ item: `task${rec.position + 1}_route_${i + 1}`, title: L.segTitle(i + 1, n, esc(goalName(data, from)), esc(goalName(data, to))), sub: SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from) }, (r, cands) => {
+    if (to !== data.deliver) rec.order.push(to);
     rec.segments.push({ index: i, from, to, ...goalPick, ...r });
     const c = cands.find((x) => x.id === r.chosen);
     view.showCandidates([{ id: c.id, q: c.q, common: c.common, color: '#1f2430' }]);
     panel.innerHTML = `<p class="muted">${L.moving}</p>`;
     view.setPose(goalQ(data, from));
-    // 고른 경로는 실제 속도로. 목적지를 다 들르면 다음 작업, 마지막 작업이면 설문
-    view.play(c, () => (i + 1 < data.goals.length ? pickGoal(i + 1) : rec.position + 1 < S.task_order.length ? startTask(rec.position + 1) : survey()));
+    // 고른 경로는 실제 속도로. 물건을 집었으면 deliver 로 가는 구간, 구간이 남았으면 다음 목적지, 다 끝나면 다음 작업, 마지막 작업이면 설문
+    view.play(c, () => {
+      if (data.deliver && to !== data.deliver) { const t = now(); segment(data.deliver, { t_goal_shown: t, t_goal_commit: t, goal_events: [], goal_view_changes: 0, goal_hidden_ms: 0 }); }
+      else if (rec.segments.length < n) pickGoal();
+      else if (rec.position + 1 < S.task_order.length) startTask(rec.position + 1);
+      else survey();
+    });
   });
 }
 
@@ -470,11 +481,11 @@ function myChoices(metrics) {
     }).length;
     return { best: esc(txt(m).best), k, n: withM.length };
   });
-  const switches = segs.reduce((a, { s }) => a + s.goal_events.length - 1, 0);
+  const switches = segs.reduce((a, { s }) => a + Math.max(0, s.goal_events.length - 1), 0);   // deliver 로 가는 구간은 기록이 비어 있음
   const plays = segs.reduce((a, { s }) => a + s.play_events.length, 0);
   const longest = segs.reduce((a, x) => (x.s.decision_ms > a.s.decision_ms ? x : a), segs[0]);
   return `<ul>
-    ${S.tasks.map((t) => { const d = DATA[t.task_id]; return `<li>${L.myRoute(esc(d.name[lang]), esc(['start', ...t.order].map((id) => goalName(d, id)).join(' → ')))}</li>`; }).join('')}
+    ${S.tasks.map((t) => { const d = DATA[t.task_id]; return `<li>${L.myRoute(esc(d.name[lang]), esc(['start', ...t.segments.map((s) => s.to)].map((id) => goalName(d, id)).join(' → ')))}</li>`; }).join('')}
     <li>${L.myBest(best)}</li>
     <li>${L.mySwitch(switches)}</li>
     <li>${L.myPlays(plays, esc(goalName(longest.data, longest.s.from)), esc(goalName(longest.data, longest.s.to)), Math.round(longest.s.decision_ms / 100) / 10)}</li>
