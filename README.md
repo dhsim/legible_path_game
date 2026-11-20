@@ -65,6 +65,7 @@ Firebase 로도 배포할 수 있습니다. 화면은 Firebase Hosting, `api/` �
 - `scripts/make_paths.mjs`: 작업마다 두산 M0609 경로 후보 계산(충돌 검사, 시간 배분, 카드 숫자, 정보량 기준 카드 묶음 고르기). `--index` 는 작업 목록만 다시 만듦
 - `public/data/tasks/<id>.json`: 작업별 경로 후보 데이터(계산 결과). 구간마다 카드 후보(`cards`)와 카드 묶음 버전(`sets`)이 있고, 화면은 버전 하나를 무작위로 보여 줍니다. `hash` 가 서버와 다르면 응답을 받지 않습니다. `index.json` 은 작업 목록
 - `scripts/power_sim.py`: 표본 크기 모의 실험(`python -I scripts/power_sim.py --help`, numpy·scipy 필요)
+- `scripts/analyze.py`: 설문 분석. 시트 `submissions` 탭(필요하면 `sessions` 탭도)을 CSV 로 내려받아 `data/export/` 에 두고 `python -I scripts/analyze.py data/export/submissions.csv --sessions data/export/sessions.csv` 로 돌립니다. 결과(`results.json`, `report.md`, 그림)는 `data/export/analysis/` 에 생기고 git 에서 빠집니다. `--selftest` 는 가상 응답으로 추정과 제외 규칙을 확인합니다(numpy·scipy·matplotlib 필요).
 - `test/`: 단위 테스트
 
 저장되는 항목과 규칙은 [GUIDELINES.md](GUIDELINES.md) 4절을 따릅니다.
