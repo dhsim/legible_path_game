@@ -142,7 +142,7 @@ def rq1(rows, tk):
         return None
     b, se, p = fitted
     rej = holm(p)
-    res = [dict(key=m['key'], label=m['label']['ko'], unit=m['unit']['ko'], beta_sd=b[k], se=se[k], ci95=[b[k] - 1.96 * se[k], b[k] + 1.96 * se[k]],
+    res = [dict(key=m['key'], label=m['label']['ko'], label_en=m['label']['en'], unit=m['unit']['ko'], beta_sd=b[k], se=se[k], ci95=[b[k] - 1.96 * se[k], b[k] + 1.96 * se[k]],
                 p=p[k], holm_reject=bool(rej[k]), odds_per_sd=float(np.exp(b[k])), beta_per_unit=b[k] / tk['sd'][k], sd_unit=tk['sd'][k])
            for k, m in enumerate(tk['metrics'])]
     # 이동 시간 1단위(초)를 줄이는 것과 맞먹는 다른 숫자의 개선량. 나누는 쪽 가중치가 유의하지 않으면 해석하지 않는다
@@ -179,7 +179,7 @@ def best_rate(rows, tk):
                 continue
             top = v.min() if m['better'] == 'asc' else v.max()
             n += 1; hit += v[r['y']] == top; chance += np.mean(v == top)
-        out.append(dict(key=m['key'], label=m['label']['ko'], k=int(hit), n=n, rate=hit / n if n else None, chance=chance / n if n else None))
+        out.append(dict(key=m['key'], label=m['label']['ko'], label_en=m['label']['en'], k=int(hit), n=n, rate=hit / n if n else None, chance=chance / n if n else None))
     return out
 
 
@@ -249,7 +249,7 @@ def analyze(docs, T, version, sessions=None):
 
 
 def report(res, T):
-    """report.md: 팀이 읽는 요약(한국어)."""
+    """report.md: 팀이 읽는 요약(한국어). 그림 글자는 영어 발표 자료에 그대로 넣도록 영어."""
     L = [f"# 설문 분석 결과 ({res['version']})", '', '## 흐름', *[f'- {name}: {n}' for name, n in res['flow']]]
     if 'started' in res:
         L.append(f"- 시작 등록 {res['started']}명 중 완료 {res['completed_of_started']}명")
@@ -280,6 +280,7 @@ def figures(res, T, out):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    from textwrap import fill
     from matplotlib import font_manager
     names = {f.name for f in font_manager.fontManager.ttflist}   # 한글 글꼴: 리눅스, 맥, 윈도우에서 있는 것
     plt.rcParams['font.family'] = [f for f in ('Noto Sans CJK KR', 'NanumGothic', 'AppleGothic', 'Malgun Gothic') if f in names] + ['DejaVu Sans']
@@ -290,24 +291,25 @@ def figures(res, T, out):
         for ax, (tid, t) in zip(axes[0], tasks):
             m = t['rq1'][::-1]
             ax.errorbar([x['beta_sd'] for x in m], range(len(m)), xerr=[[x['beta_sd'] - x['ci95'][0] for x in m], [x['ci95'][1] - x['beta_sd'] for x in m]], fmt='o', capsize=4)
-            ax.axvline(0, color='gray', lw=1); ax.set_yticks(range(len(m)), [x['label'] for x in m])
-            ax.set_title(T[tid]['data']['name']['ko']); ax.set_xlabel('가중치(좋은 쪽 1 표준편차당 로짓)')
+            ax.axvline(0, color='gray', lw=1); ax.set_yticks(range(len(m)), [fill(x['label_en'], 20) for x in m])
+            ax.set_title(T[tid]['data']['name']['en']); ax.set_xlabel('Weight (logit per 1 SD toward the better value)')
         fig.tight_layout(); fig.savefig(out / 'fig_weights.png', dpi=200); plt.close(fig)
     if not res['tasks']:
         return
     fig, axes = plt.subplots(1, len(res['tasks']), figsize=(5 * len(res['tasks']), 3), squeeze=False)
     for ax, (tid, t) in zip(axes[0], res['tasks'].items()):   # 가장 좋은 카드를 고른 비율과 무작위 기대
         b = [x for x in t['best'] if x['n']]
-        ax.bar(range(len(b)), [x['rate'] for x in b]); ax.scatter(range(len(b)), [x['chance'] for x in b], color='k', marker='_', s=400, label='무작위 기대')
-        ax.set_xticks(range(len(b)), [x['label'] for x in b]); ax.set_ylim(0, 1); ax.set_title(T[tid]['data']['name']['ko']); ax.legend(loc='upper right')
+        ax.bar(range(len(b)), [x['rate'] for x in b]); ax.scatter(range(len(b)), [x['chance'] for x in b], color='k', marker='_', s=400, label='Chance')
+        ax.set_xticks(range(len(b)), [fill(x['label_en'], 16) for x in b]); ax.set_ylim(0, 1); ax.set_title(T[tid]['data']['name']['en']); ax.legend(loc='upper right')
+        ax.set_ylabel('Share choosing the best card')
     fig.tight_layout(); fig.savefig(out / 'fig_best_rate.png', dpi=200); plt.close(fig)
     fig, ax = plt.subplots(figsize=(6, 2.6))   # 1~5점 세 문항
-    names = {'clarity': '의도 이해', 'security': '안전감', 'frustration': '답답함'}
+    names = {'clarity': 'Clear intent', 'security': 'Felt safe', 'frustration': 'Frustration'}
     for i, k in enumerate(LIKERT):
         left = 0
         for v in ['1', '2', '3', '4', '5']:
             c = res['likert'][k].get(v, 0); ax.barh(i, c, left=left, color=plt.cm.RdYlGn((int(v) - 1) / 4)); left += c
-    ax.set_yticks(range(len(LIKERT)), [names[k] for k in LIKERT]); ax.set_xlabel('사람 수(1 빨강 ~ 5 초록)')
+    ax.set_yticks(range(len(LIKERT)), [names[k] for k in LIKERT]); ax.set_xlabel('People (1 red to 5 green)')
     fig.tight_layout(); fig.savefig(out / 'fig_likert.png', dpi=200); plt.close(fig)
 
 
