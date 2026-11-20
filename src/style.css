@@ -14,6 +14,11 @@ body { margin: 0; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", 
 h1 { font-size: 20px; margin: 4px 0 8px; }
 h2 { font-size: 17px; margin: 4px 0 8px; }
 p, li { line-height: 1.5; }
+/* 한국어는 낱말(띄어쓰기) 단위로 줄을 바꾼다. 기본값은 글자마다 끊겨 '로봇/팔' 같은 낱말이 줄 끝에서 쪼개진다. 칸보다 긴 낱말은 그래도 나눠 가로로 넘치지 않게 한다 */
+:lang(ko) body { word-break: keep-all; overflow-wrap: break-word; }
+/* 목적지 고르기 화면: '고른 목적지' 줄(과 오류 줄)이 나타나도 아래 버튼이 밀리지 않게 두 줄 높이를 미리 잡아 둔다 */
+.goal-status { min-height: 3.2em; margin: 12px 0 0; }
+.goal-status p { margin: 0; }
 .muted { color: var(--muted); font-size: 14px; }
 label { display: block; margin: 12px 0 4px; font-weight: 600; }
 input[type=text], input[type=number], select, textarea { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
@@ -36,7 +41,9 @@ button:disabled { opacity: 0.4; }
 .likert .na { flex: 2; font-size: 13px; }   /* 답하지 않음 */
 /* 게임 전 척도: 단계마다 이름을 붙인 같은 너비 칸 한 줄(--n 칸), 답하지 않음은 다음 줄. 칸보다 긴 단어는 글자 단위로라도 나눠 칸을 넘지 않게 한다 */
 .likert.labeled { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
-.likert.labeled label { font-size: 11px; line-height: 1.25; padding: 6px 1px; word-break: keep-all; overflow-wrap: anywhere; }
+/* 좁은 화면에서는 6단계 이상을 두 줄(--nm 칸씩)로 놓는다: 한 줄 6칸은 칸 안쪽이 47~52px 라 'completely'(11px 글꼴 57px)가 들어가지 않아 낱말이 쪼개졌다 */
+@media (max-width: 520px) { .likert.labeled { grid-template-columns: repeat(var(--nm, var(--n)), minmax(0, 1fr)); } }
+.likert.labeled label { font-size: 12px; line-height: 1.3; padding: 8px 2px; word-break: keep-all; overflow-wrap: anywhere; }
 .likert.labeled .na { grid-column: 1 / -1; }
 .years { display: flex; align-items: center; gap: 8px; }
 .years input { flex: 1; }

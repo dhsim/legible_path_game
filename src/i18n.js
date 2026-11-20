@@ -112,7 +112,7 @@ export const STR = {
     dryRun: '시험 모드라 저장하지 않았습니다.',
     errSave: '저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.',
     myRoute: (task, route) => `${task} 방문 순서: ${route}`,
-    myBest: (items) => `${items.map((x) => `${x.best} <b>${x.n}구간 중 ${x.k}번</b>`).join(', ')}을 골랐어요.`,
+    myBest: (items) => `${items.map((x) => `${x.best} <b>${x.n}구간 중 ${x.k}번</b>`).join(', ')}을 골랐어요. (후보 사이에 숫자 차이가 있던 구간만 센 값이에요.)`,
     mySwitch: (s) => (s ? `목적지를 <b>${s}번</b> 바꿔 보며 순서를 고민했어요.` : '목적지를 한 번도 바꾸지 않고 바로 정했어요.'),
     myPlays: (p, from, to, sec) => `경로를 <b>${p}번</b> 재생해 봤고, 가장 오래 고민한 구간은 ${from} → ${to} (${sec}초)였어요.`,
     myType: '나의 경로 유형',
@@ -158,8 +158,9 @@ export const STR = {
     atiIntro: 'In the following questionnaire, we will ask you about your interaction with technical systems. The term "technical systems" refers to apps and other software applications, as well as entire digital devices (e.g., mobile phone, computer, TV, car navigation). Please indicate the degree to which you agree/disagree with the following statements.',
     pttIntro: 'Please indicate the degree to which you agree/disagree with the following statements.',
     scales: {
-      // 'com\u00ADpletely': 소프트 하이픈. 360~390px 화면에서 칸 안쪽 47~52px 보다 'completely'(11px 글꼴 57px)가 넓어 'com-pletely' 로 나눈다(측정: headless Chrome canvas measureText)
-      ati: { labels: ['com\u00ADpletely disagree', 'largely disagree', 'slightly disagree', 'slightly agree', 'largely agree', 'com\u00ADpletely agree'], na: 'Prefer not to say' },
+      // 단계 이름에는 소프트 하이픈을 넣지 않는다: 'completely'(11px 글꼴 57px)가 좁은 화면의 한 줄 6칸(안쪽 47~52px)에 안 들어가 'com-pletely' 로 나뉘어 보였다.
+      // 대신 src/style.css 가 좁은 화면에서 6단계를 3칸씩 두 줄로 놓아 낱말이 통째로 들어가게 한다.
+      ati: { labels: ['completely disagree', 'largely disagree', 'slightly disagree', 'slightly agree', 'largely agree', 'completely agree'], na: 'Prefer not to say' },
       ptt: { labels: ['Strongly disagree', 'Rather disagree', 'Neither disagree nor agree', 'Rather agree', 'Strongly agree'], na: 'No response' },
     },
     items: {
@@ -217,7 +218,7 @@ export const STR = {
     dryRun: 'Test mode: nothing was saved.',
     errSave: 'Could not save. Please check your internet connection and tap again.',
     myRoute: (task, route) => `${task} visit order: ${route}`,
-    myBest: (items) => `You chose ${items.map((x) => `${x.best} <b>${x.k}</b> of ${x.n} times`).join(', ')}.`,
+    myBest: (items) => `You chose ${items.map((x) => `${x.best} <b>${x.k}</b> of ${x.n} times`).join(', ')}. (Only counting choices where the routes' numbers differed.)`,
     mySwitch: (s) => (s ? `You switched goals <b>${s}</b> times while thinking about the order.` : 'You never switched goals and decided right away.'),
     myPlays: (p, from, to, sec) => `You played routes <b>${p}</b> times, and spent the longest on ${from} → ${to} (${sec} s).`,
     myType: 'My route type',

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rankPoints, tendency, scaleMean } from '../lib/scoring.js';
+import { rankPoints, tendency, scaleMean, bestCounts } from '../lib/scoring.js';
 import { ATI, PTT } from '../lib/config.js';
 import { METRICS } from '../lib/metrics.js';
 
@@ -64,4 +64,37 @@ test('scaleMean: 역문항을 바꾼 뒤 평균, 답하지 않은 문항이 있�
   assert.equal(scaleMean({ ptt_01: 5, ptt_02: 5, ptt_03: 5 }, PTT.items, 5), (1 + 5 + 5) / 3);   // Pro1 5 → 1
   assert.equal(scaleMean({ ptt_01: 2, ptt_02: 3, ptt_03: 4 }, PTT.items, 5), (4 + 3 + 4) / 3);
   assert.deepEqual(PTT.items.filter((i) => i.reverse).map((i) => i.key), ['ptt_01']);
+});
+
+// 결과 화면의 점수 막대와 "N구간 중 k번" 문장이 같은 기준을 쓴다(예비시험: 팁 거리 막대는 "비교할 선택 부족"인데 문장은 "5번 중 4번"이라고 나왔다)
+const TIP = [METRICS.person_cm];   // 큰 값이 좋고(desc) minDiff 1cm: '멀수록 좋은' 거리 지표
+const tipSeg = (tips, chosenIdx) => ({ chosenIdx, candidates: tips.map((t) => ({ [TIP[0].key]: t })) });
+
+test('bestCounts: 카드 사이 차이가 minDiff 보다 작은 구간은 세지 않음(같은 값에서 늘 A 를 골라도 "5번 중 5번"이 되지 않음)', () => {
+  const m = TIP[0], k = m.key;
+  // 다섯 구간 중 둘만 차이가 있고, 나머지 셋은 사실상 같은 값(0.4cm 차이 < minDiff 1)
+  const segs = [tipSeg([10, 10.4, 10.2], 0), tipSeg([10, 10.4, 10.2], 0), tipSeg([10, 10.4, 10.2], 0), tipSeg([12, 8, 9], 0), tipSeg([12, 8, 9], 0)];
+  const [c] = bestCounts(segs, TIP);
+  assert.deepEqual({ k: c.k, n: c.n, enough: c.enough }, { k: 2, n: 2, enough: false });
+  assert.equal(tendency(segs, TIP).scores[k], null);   // 막대도 같은 이유로 "비교할 선택 부족"
+});
+
+test('bestCounts: 비교할 수 있는 구간이 충분하면 그 구간만으로 k/n 을 세고, 막대 점수도 있음', () => {
+  const k = TIP[0].key;
+  const segs = [tipSeg([12, 8, 9], 0), tipSeg([12, 8, 9], 0), tipSeg([12, 8, 9], 1), tipSeg([10, 10.2, 10.1], 0)];   // 앞 셋만 비교 가능(desc: 12 가 가장 좋음)
+  const [c] = bestCounts(segs, TIP);
+  assert.deepEqual({ k: c.k, n: c.n, enough: c.enough }, { k: 2, n: 3, enough: true });
+  assert.notEqual(tendency(segs, TIP).scores[k], null);
+});
+
+test('bestCounts: 어느 입력에서도 enough 는 점수 막대가 있을 때와 같음(문장과 막대가 서로 어긋나지 않음)', () => {
+  const metrics = [...SHELF, METRICS.person_cm];
+  const other = (idx) => ({ chosenIdx: idx, candidates: [{ time_s: 2, person_cm: 30 }, { time_s: 2.05, person_cm: 30.5 }, { time_s: 2.1, person_cm: 31 }] });
+  for (const segs of [[seg(0), seg(0)], [seg(0), seg(1), seg(2)], [seg(2), other(0), other(1), other(2), seg(0)], [other(0), other(0), other(0)], []]) {
+    const counts = bestCounts(segs, metrics), { scores } = tendency(segs, metrics);
+    for (const c of counts) {
+      assert.equal(c.enough, scores[c.key] !== null, `${c.key} ${JSON.stringify(c)}`);
+      assert.ok(c.k <= c.n);
+    }
+  }
 });
