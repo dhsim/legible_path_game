@@ -30,6 +30,9 @@
 //   goalChoiceCount  (선택) 참가자가 고르는 목적지 수(C1: 4곳 중 1곳). 없으면 목적지를 모두 고름
 //   independentGoals (선택) true 면 목적지마다 출발점에서 따로 감(구간 'start>목적지' 만 만듦: C1, C4). 목적지를 모두 들르면 순서는 정의 순서(lib/task_flow.js)
 //   metricsByGoal    (선택) 목적지마다 카드 숫자가 다를 때 { 목적지 id: [지표 key 3개] } (C4: 약 접시 MED, 컵 받침 WATER). 분석은 작업·목적지 단위로 나눔(scripts/analyze.py)
+//   arcs             (선택) { max, kink_deg }: 카드 경로의 툴 끝이 접선이 이어지는 원호 max 개 이하, 꺾임 kink_deg 이하(C4, scripts/make_paths.mjs arcShape)
+//   planByGoal       (선택) { 목적지 id: plan 일부 }: 그 목적지로 가는 구간만 경유점 격자를 바꿈(C4 컵 받침: 툴 기울기 20° 만)
+//   maxByGoal        (선택) { 목적지 id: { 지표 key: 상한 } }: 보이는 값이 상한을 넘는 후보는 카드가 될 수 없음(C4 컵 받침 tilt_deg 25)
 //   practice      'shelf' (모든 작업이 shelf 의 연습 한 화면을 함께 씀. shelf 만 { from, to } 를 가짐)
 //   metrics       정확히 3개, 첫 번째는 'time_s'(작업끼리 시간 가중치를 비교). lib/metrics.js 의 key 나 이 작업 metrics.mjs 의 key
 //   demo          ['start' | 목적지 id, 목적지 id]: 소개 화면에서 반복 재생할 구간(관절 보간 경로, 안 되면 처음 되는 후보)

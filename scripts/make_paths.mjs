@@ -561,12 +561,14 @@ function design(pools, sd) {
   for (let v = 0; v < setsOf(); v++) pools.forEach((p, i) => { if (p.sets.length > v) { const b = best(i, pick[i]); pick[i].push(b); add(C[i][b], 1); } });
   add(RIDGE, -1);
   let passes = 0;
-  for (let changed = true; changed; passes++) {
+  for (let changed = true; changed && passes < 1000; passes++) {
     changed = false;
     pick.forEach((ps, i) => ps.forEach((cur, v) => {
       add(C[i][cur], -1);
       const b = best(i, ps.filter((_, w) => w !== v));
-      if (det(M, C[i][b]) > det(M, C[i][cur]) * (1 + 1e-9)) { ps[v] = b; changed = true; }
+      // 나아질 때만 바꾼다(det 가 0 이하·같은 값이면 바꾸지 않음: 계수가 모자란 단위에서 같은 값끼리 끝없이 바꾸던 것을 막음)
+      const now = det(M, C[i][cur]), cand = b < 0 ? -Infinity : det(M, C[i][b]);
+      if (cand > now + 1e-9 * Math.max(Math.abs(now), 1e-12)) { ps[v] = b; changed = true; }
       add(C[i][ps[v]], 1);
     }));
   }
@@ -820,10 +822,13 @@ if (!isMainThread) {
     const all = spec.id === 'C4' && curved.length >= CARDS ? curved : measured;
     const extra = spec.id === 'C4' && curved.length >= CARDS ? [] : refine(ends[a], ends[b], all, key);
     // 원호 제약(작업 정의 arcs)이 있으면 그 모양이 아닌 후보는 카드가 될 수 없다(완화 단계에서도)
-    const natural = [...all.filter(isNatural), ...extra].filter(isArcRoute);
+    // 목적지별 상한(작업 정의 maxByGoal, 예: C4 컵 받침의 툴 기울기 25° 이하): 보이는 값이 넘는 후보는 카드가 될 수 없다(완화 단계에서도)
+    const caps = Object.entries(spec.maxByGoal?.[b] || {});
+    const capOk = (c) => caps.every(([k, v]) => shownValue(METRIC_ALL.find((m) => m.key === k), c.values[k]) <= v);
+    const natural = [...all.filter(isNatural), ...extra].filter(isArcRoute).filter(capOk);
     // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 CARDS 장 묶음이 없는 구간만 단계적으로 완화한다:
     // 이유 있는 CARDS 장 → 자연스러운 CARDS 장 → 이유 있는 더 적은 장 → 자연스러운 더 적은 장 → 전체 후보. 완화한 구간은 요약에 남김
-    const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].filter(isArcRoute).map((c) => ({ ...c, reason: [] }))]];
+    const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].filter(isArcRoute).filter(capOk).map((c) => ({ ...c, reason: [] }))]];
     let out = null, fewer = null;
     for (const [level, make] of ladder) {
       const cands = make(), sets = validSets(cands);

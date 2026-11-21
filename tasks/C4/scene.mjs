@@ -191,6 +191,10 @@ export default {
   independentGoals: true,
   // 카드 경로 모양(owner 제약 2026-11-21, scripts/make_paths.mjs arcShape): 옮기는 부분의 툴 끝 경로가 접선이 이어지는 원호 1~2개(이웃 방향 꺾임 15° 이하)
   arcs: { max: 2, kink_deg: 15 },
+  // 컵 받침(물 컵)은 카드에서 컵을 25° 넘게 기울이지 않는다(owner 결정 2026-11-21: 35°·49° 카드는 자연스럽지 않음, scripts/make_paths.mjs maxByGoal).
+  // 측정 2026-11-21: 경유점 툴 기울기를 20° 만 두면(planByGoal) 원호·이유·25° 를 지키는 카드가 3장(묶음 1개)뿐이라 세 가중치를 구할 수 없었다.
+  // 경유점 기울기는 경로를 만드는 씨앗일 뿐(원호로 바꾸면 실제 기울기는 더 작아지기도 함)이라 격자는 그대로 두고 보이는 기울기로만 자른다
+  maxByGoal: { WATER: { tilt_deg: 25 } },
   metricsByGoal: {
     MED: ['time_s', 'motion_cm', 'C4_object_clearance_cm'],
     WATER: ['time_s', 'tilt_deg', 'C4_cup_acc'],
