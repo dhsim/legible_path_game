@@ -114,7 +114,8 @@ export function useTask(spec, extra = {}) {
 
 // 이 목적지로 가는 구간의 카드 숫자(지표 3개): metricsByGoal 이 있으면 그 목록, 없으면 작업 지표
 const metricsFor = (goalId) => { const ks = TASK.metricsByGoal?.[goalId]; return ks ? ks.map((k) => METRIC_ALL.find((m) => m.key === k)) : METRIC_DEF; };
-const useMetricsFor = (goalId) => { METRIC_LIST = metricsFor(goalId); };
+let CUR_GOAL = null;   // 지금 고르는 구간의 목적지(목적지별 묶음 규칙, 예: spatial.byGoal)
+const useMetricsFor = (goalId) => { METRIC_LIST = metricsFor(goalId); CUR_GOAL = goalId; };
 
 // 자세 q 검사. clear: 장애물까지 정확한 최소 거리, person: 사람 모형까지(없으면 Infinity), gap: 네 여유(장애물·사람·자기·작업대)의 남은 값 중 최소(하한)
 function check(q) {
@@ -521,7 +522,8 @@ function tipCurve(c) {   // 툴 경로를 같은 간격 20점으로
   for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + norm(sub(pts[i], pts[i - 1])));
   return Array.from({ length: 20 }, (_, k) => {
     const s = (L[L.length - 1] * k) / 19, i = L.findIndex((x) => x >= s);
-    if (i <= 0) return pts[0];
+    if (i < 0) return pts[pts.length - 1];   // 마지막 점: 더한 길이의 반올림 오차로 s 가 L 끝보다 아주 조금 클 때(예전엔 첫 점을 돌려 거리가 부풀었음)
+    if (i === 0) return pts[0];
     return add(pts[i - 1], mul(sub(pts[i], pts[i - 1]), (s - L[i - 1]) / (L[i] - L[i - 1] || 1)));
   });
 }
@@ -538,12 +540,12 @@ function visualGap(ca, cb) {
   const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length;
   return { max_cm: 100 * Math.max(...d((p, q) => norm(sub(p, q)))), top_cm: 100 * mean(top), side_cm: 100 * mean(side) };
 }
-// 작업 정의 spatial = { max_cm, view_cm }: 한 묶음의 두 경로는 한 점에서 max_cm 이상, 그리고 위·옆 그림 중 한쪽에서 평균 view_cm 이상 떨어져야 함
+// 작업 정의 spatial = { max_cm, view_cm, byGoal? }: 한 묶음의 두 경로는 한 점에서 max_cm 이상, 그리고 위·옆 그림 중 한쪽에서 평균 view_cm 이상 떨어져야 함
 // (owner 의견 2026-11-21 '너무 유사한 경로들만 있으면 별로'). 없으면 원래 규칙(minApart)
 const apartOk = (a, b, ca, cb) => {
   if (!TASK.spatial) return Math.max(...ca.map((p, k) => norm(sub(p, cb[k])))) >= minApart(a);
-  const g = visualGap(ca, cb);
-  return g.max_cm >= TASK.spatial.max_cm && Math.max(g.top_cm, g.side_cm) >= TASK.spatial.view_cm;
+  const g = visualGap(ca, cb), r = { ...TASK.spatial, ...TASK.spatial.byGoal?.[CUR_GOAL] };   // byGoal: 목적지마다 다른 기준(좁은 구간)
+  return g.max_cm >= r.max_cm && Math.max(g.top_cm, g.side_cm) >= r.view_cm;
 };
 function validSets(cands) {
   const x = cands.map(shown), cv = cands.map(tipCurve);

@@ -202,8 +202,10 @@ export default {
   // 측정 2026-11-21: 경유점 툴 기울기를 20° 만 두면(planByGoal) 원호·이유·25° 를 지키는 카드가 3장(묶음 1개)뿐이라 세 가중치를 구할 수 없었다.
   // 경유점 기울기는 경로를 만드는 씨앗일 뿐(원호로 바꾸면 실제 기울기는 더 작아지기도 함)이라 격자는 그대로 두고 보이는 기울기로만 자른다
   maxByGoal: { WATER: { tilt_deg: 25 } },
-  // 카드 경로 차이(owner 의견 2026-11-21): 한 묶음의 두 경로는 한 점에서 20cm 이상, 위·옆 그림 중 한쪽에서 평균 8cm 이상 떨어짐(scripts/make_paths.mjs visualGap)
-  spatial: { max_cm: 20, view_cm: 8 },
+  // 카드 경로 차이(owner 의견 2026-11-21): 한 묶음의 두 경로는 한 점에서 17cm 이상, 위·옆 그림 중 한쪽에서 평균 8cm 이상 떨어짐(scripts/make_paths.mjs visualGap).
+  // 약 접시(MED)는 13cm/7cm: 받침(자기 충돌)·출발 옆 물컵·자연스러움(관절 되돌기) 때문에 갈 수 있는 길의 폭이 위에서 봐 약 20cm 뿐이라(측정 2026-11-21,
+  // 자연스럽고 끝이 솟지 않는 후보 55개 중 세 경로가 서로 17cm 이상인 묶음 0개) 이유 있는 3장 묶음이 남는 가장 큰 값
+  spatial: { max_cm: 17, view_cm: 8, byGoal: { MED: { max_cm: 13, view_cm: 7 } } },
   // 끝 부분(owner 의견 2026-11-21): 목적지 위로 높이 올랐다가 거의 수직으로 떨어지지 않게. 옮기는 길 마지막 35% 는 끝점보다 20cm 넘게 높지 않고,
   // 지나쳤다 돌아오지 않으며, 마지막 15% 의 내려오는 각도는 수평에서 30° 이하(scripts/make_paths.mjs approachShape)
   approachShape: { tail: 0.35, rise_m: 0.20, descent_deg: 30 },

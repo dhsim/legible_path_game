@@ -33,6 +33,11 @@
 //   arcs             (선택) { max, kink_deg }: 카드 경로의 툴 끝이 접선이 이어지는 원호 max 개 이하, 꺾임 kink_deg 이하(C4, scripts/make_paths.mjs arcShape)
 //   planByGoal       (선택) { 목적지 id: plan 일부 }: 그 목적지로 가는 구간만 경유점 격자를 바꿈(C4 컵 받침: 툴 기울기 20° 만)
 //   maxByGoal        (선택) { 목적지 id: { 지표 key: 상한 } }: 보이는 값이 상한을 넘는 후보는 카드가 될 수 없음(C4 컵 받침 tilt_deg 25)
+//   spatial          (선택) { max_cm, view_cm }: 한 묶음의 두 카드 경로는 툴 끝이 한 점에서 max_cm 이상, 위(x-y)·옆(x-z) 그림 중 한쪽에서 평균 view_cm 이상 떨어짐
+//                    (없으면 minApart. scripts/make_paths.mjs visualGap)
+//   approachShape    (선택) { tail, rise_m, descent_deg }: 옮기는 길 마지막 tail 비율에서 툴 끝이 끝점보다 rise_m 넘게 높지 않고, 지나쳤다 돌아오지 않으며,
+//                    마지막 15% 의 내려오는 각도가 descent_deg 이하(목적지 위로 솟았다 수직으로 떨어지는 카드 막기. approachShape)
+//   bowArcs[].bow2·lift2 (선택) 뒤쪽 제어점의 옆·위 거리(없으면 bow·lift)
 //   practice      'shelf' (모든 작업이 shelf 의 연습 한 화면을 함께 씀. shelf 만 { from, to } 를 가짐)
 //   metrics       정확히 3개, 첫 번째는 'time_s'(작업끼리 시간 가중치를 비교). lib/metrics.js 의 key 나 이 작업 metrics.mjs 의 key
 //   demo          ['start' | 목적지 id, 목적지 id]: 소개 화면에서 반복 재생할 구간(관절 보간 경로, 안 되면 처음 되는 후보)
