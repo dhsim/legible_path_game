@@ -50,7 +50,7 @@ for (const id of ids) {
     const gids = spec.goals.map((g) => g.id);
     assert.equal(new Set(gids).size, spec.goals.length);
     assert.ok(gids.every((g) => typeof g === 'string' && !['start', 'practice', 'practice-from', 'practice-to'].includes(g) && !g.includes('>') && !g.includes(':')), 'goal ids');
-    for (const g of spec.goals) assert.ok(isVec(g.pos) && isUnit(g.dir) && g.approach >= 0 && isText(g.name), g.id);
+    for (const g of spec.goals) assert.ok(isVec(g.pos) && isUnit(g.dir) && (g.approach ?? 0) >= 0 && isText(g.name), g.id);   // approach 없음 = 0(scripts/make_paths.mjs g.approach || 0)
     for (const l of LANGS) assert.equal(new Set(spec.goals.map((g) => g.name[l])).size, spec.goals.length, `goal names (${l}) must differ`);
     assert.ok(spec.goals.every((g) => !/^[A-E]$/.test(g.name.en)), 'English goal names must not look like card labels A-E');
     if (spec.deliver !== undefined) assert.ok(gids.includes(spec.deliver), 'deliver must be a goal id');   // 물건마다 가져갈 목적지(선택)

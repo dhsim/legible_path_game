@@ -284,6 +284,38 @@ function naturalness(dense, tip, i0, i1) {
   };
 }
 
+// 원호 모양(작업 정의 arcs = { max, kink_deg }, C4 owner 제약 2026-11-21): 옮기는 부분의 툴 끝 경로가 접선이 이어지는(꺾임 없는) 원호 1~max 개.
+// 툴 끝을 길이로 같은 간격 N 점으로 다시 뽑아 이웃 방향 사이 각(꺾임)과, 주된 회전면에 대한 회전 방향이 바뀌는 횟수(변곡 = 원호 수 − 1)를 잰다.
+// 같은 방향으로 ARC_MIN(10°) 넘게 돌지 않는 작은 흔들림은 원호로 세지 않는다
+const ARC_N = 48, ARC_EPS = 0.5 * deg, ARC_MIN = 10 * deg;
+function arcShape(c) {
+  const i0 = Math.max(0, c.common[0]), i1 = Math.min(c.q.length - 1, c.common[1]), pts = [];
+  for (let k = i0 + 1; k <= i1; k++) {
+    const a = c.q[k - 1], b = c.q[k], n = Math.max(1, Math.ceil(Math.max(...a.map((v, j) => Math.abs(v - b[j]))) / 0.01));
+    for (let i = k === i0 + 1 ? 0 : 1; i <= n; i++) pts.push(tipAxis(lerpQ(a, b, i / n)).tip);
+  }
+  const L = [0];
+  for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + norm(sub(pts[i], pts[i - 1])));
+  const total = L[L.length - 1];
+  if (total < 1e-6) return { kink_deg: 0, arcs: 0, turn_deg: 0 };
+  const P = Array.from({ length: ARC_N + 1 }, (_, k) => {
+    const s = (total * k) / ARC_N, i = Math.max(1, L.findIndex((x) => x >= s));
+    return add(pts[i - 1], mul(sub(pts[i], pts[i - 1]), (s - L[i - 1]) / (L[i] - L[i - 1] || 1)));
+  });
+  const T = P.slice(1).map((p, i) => { const d = sub(p, P[i]); return mul(d, 1 / (norm(d) || 1)); });
+  const ang = T.slice(1).map((t, i) => Math.acos(Math.max(-1, Math.min(1, dot(t, T[i])))));
+  const cr = T.slice(1).map((t, i) => cross(T[i], t));
+  const nrm = cr.reduce((s, v) => add(s, v), [0, 0, 0]), nn = norm(nrm) || 1, axis = mul(nrm, 1 / nn);
+  // 같은 회전 방향이 이어지는 구간(run)마다 회전각을 더하고, ARC_MIN 이상 도는 구간만 원호로 센다(작은 흔들림은 원호가 아님)
+  const runs = [];
+  cr.forEach((v, i) => { const sg = ang[i] < ARC_EPS ? 0 : Math.sign(dot(v, axis)); if (!sg) return; if (runs.length && runs[runs.length - 1].sg === sg) runs[runs.length - 1].turn += ang[i]; else runs.push({ sg, turn: ang[i] }); });
+  const big = runs.filter((r) => r.turn >= ARC_MIN);
+  let arcs = 0, last = 0;
+  for (const r of big) if (r.sg !== last) { arcs++; last = r.sg; }
+  return { kink_deg: round(Math.max(0, ...ang) / deg, 1), arcs: Math.max(arcs, 0), turn_deg: round(ang.reduce((s, x) => s + x, 0) / deg, 0) };
+}
+const isArcRoute = (c) => { const a = TASK.arcs; if (!a) return true; const r = arcShape(c); return r.kink_deg <= a.kink_deg && r.arcs <= a.max; };
+
 // ---------- 후보 하나 재기 ----------
 // path: 관절 자세 목록, common: [옮기기 시작 번호, 옮기기 끝 번호]. 저장 점으로 줄인 뒤 그 경로로 잰다.
 // 돌려주는 값: values = 작업 지표마다 잰 값(카드 단위, 반올림 전), clearAll = 공통 구간까지 포함한 장애물 최소 거리(m)
@@ -673,7 +705,8 @@ function segment(A, B) {
     return variants;
   }) : baseTransfers;
   for (const tr of curvedTransfers) {
-    const moving = tr.how.startsWith('bow-arc ') ? tr.path : tr.path.length > 2 ? roundedPath(tr.path) : tr.path;
+    // 원호 제약 작업(arcs): 관절 공간 꺾은선(경유점 2~4개)인 bow-arc 는 모서리를 깎아(roundedPath) 접선이 이어지게 한다. 원래 매끈한 곡선(점 많음)은 그대로
+    const moving = tr.how.startsWith('bow-arc ') ? (TASK.arcs && tr.path.length <= 5 ? roundedPath(tr.path, 4) : tr.path) : tr.path.length > 2 ? roundedPath(tr.path) : tr.path;
     const path = [...A.depart, ...moving.slice(1, -1), ...[...B.depart].reverse()];
     const common = [A.depart.length - 1, path.length - B.depart.length];   // 옮기기 시작(A 이탈 끝), 끝(B 진입 시작)
     const m = measure(path, common);
@@ -740,7 +773,7 @@ function refine(A, B, seeds, key) {
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
 export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, minApart, distinctReasons, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE, closestOnPart };
 // 작업 전용 경로 스크립트가 같은 묶음 규칙·D 최적 설계·식별 판정을 쓸 수 있게
-export { validSets, design, summary, identifiability, shown, setsOf, useMetricsFor, CARDS, MAX_COND };
+export { validSets, design, summary, identifiability, shown, setsOf, useMetricsFor, CARDS, MAX_COND, arcShape, isArcRoute, info };
 
 // 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
 export async function specHash(id) {
@@ -786,10 +819,11 @@ if (!isMainThread) {
     const curved = measured.filter((c) => c.how.startsWith('bow-arc '));
     const all = spec.id === 'C4' && curved.length >= CARDS ? curved : measured;
     const extra = spec.id === 'C4' && curved.length >= CARDS ? [] : refine(ends[a], ends[b], all, key);
-    const natural = [...all.filter(isNatural), ...extra];
+    // 원호 제약(작업 정의 arcs)이 있으면 그 모양이 아닌 후보는 카드가 될 수 없다(완화 단계에서도)
+    const natural = [...all.filter(isNatural), ...extra].filter(isArcRoute);
     // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 CARDS 장 묶음이 없는 구간만 단계적으로 완화한다:
     // 이유 있는 CARDS 장 → 자연스러운 CARDS 장 → 이유 있는 더 적은 장 → 자연스러운 더 적은 장 → 전체 후보. 완화한 구간은 요약에 남김
-    const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].map((c) => ({ ...c, reason: [] }))]];
+    const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].filter(isArcRoute).map((c) => ({ ...c, reason: [] }))]];
     let out = null, fewer = null;
     for (const [level, make] of ladder) {
       const cands = make(), sets = validSets(cands);
