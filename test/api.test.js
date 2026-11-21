@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import handler, { DATAS, MAX_BODY } from '../api/submit.js';
 import { setStoreForTest, signJwt, readJson } from '../api/_shared.js';
 import { generateKeyPairSync, createVerify } from 'node:crypto';
-import { SHEET_HEADERS, pickSubmission, submissionRow, validateSubmission } from '../lib/validate.js';
-import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_EXPERIENCE_KINDS, ROBOT_MONTHS_MAX, ROBOT_USE_FREQ, ATI_PAGE, PTT } from '../lib/config.js';
+import { SHEET_HEADERS, pickSubmission, submissionRow, validateSubmission, legsOf } from '../lib/validate.js';
+import { STUDY_TASKS, MAX_PLAYS, PRACTICE_TASK, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_EXPERIENCE_KINDS, ROBOT_MONTHS_MAX, ROBOT_USE_FREQ, ATI_PAGE, PTT, ROBOT_TRUST, PATH_REASONS, LOOK_AT } from '../lib/config.js';
 import start, { appendedRow } from '../api/start.js';
 import { itemNames, QUESTIONS } from '../lib/item_times.js';
 
@@ -176,36 +176,48 @@ test('시트 행: 45,000자 경계에 이모지가 걸려도 반으로 자르지
 
 // 검사를 통과하는 가장 큰 응답: 본 실험 작업 2개(여기서는 shelf 데이터를 이름만 바꿔 씀) × 목적지 5곳, 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개,
 // 모든 id 64자, 큰 숫자, 설문 글 500자(한국어, UTF-8 3바이트). 요청 한도(MAX_BODY)와 시트 두 칸 안에 들어가야 한다
+// 본 실험 작업에 deliver 가 있으면(C4) 연습 데이터의 목적지 하나를 deliver 로 두어 같은 구간 수(물건마다 두 구간)로 만든다
+// 1.4: 로컬 재설계의 기록(기타 서술 100자, 로봇 경험 여러 개, 로봇 기대 6문항, 구간마다 경로 다시 보기 답 5순위와 기타 이유 100자, 경로 이유 5순위)도 가장 길게 넣는다.
+//      작업 구간은 실제(C1 1, C4 2)보다 많은 shelf 5구간 × 2작업이라 넉넉한 위쪽 한계
 test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', (t) => {
-  const datas = { [PRACTICE_TASK]: data, ...Object.fromEntries(STUDY_TASKS.map((id) => [id, { ...data, id, hash: `h-${id}` }])) };
+  const shortest = data.goals.map((g) => g.id).sort((a, b) => a.length - b.length)[0];
+  const datas = { [PRACTICE_TASK]: data, ...Object.fromEntries(STUDY_TASKS.map((id) => [id, { ...data, id, hash: `h-${id}`, ...(DATAS[id].deliver ? { deliver: shortest } : {}) }])) };
   const TT = 4.0e12, id64 = (c) => c.repeat(64);
   const big = (entry) => {
     const ids = entry.sets[0];
     return { set_index: 0, shown: ids.map((id, pos) => ({ cand_id: id, label: 'ABC'[pos], color: '#e4572e', pos })), chosen: ids[0], t_shown: TT, t_confirm: TT + 1, decision_ms: 123456.789,
       view_changes: 10000, hidden_ms: 123456789.123, played_full: false, play_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ cand_id: ids[k % ids.length], t_start: TT + 0.123, t_end: TT + 0.456, full: false })) };
   };
-  const order = data.goals.map((g) => g.id).sort((a, b) => b.length - a.length);   // 긴 id 먼저
-  const task = (id, position) => ({ task_id: id, position, data_version: data.version, data_hash: `h-${id}`, t_intro_shown: TT, t_intro_ack: TT + 1, intro_played_full: false, order,
-    segments: order.map((to, i) => {
-      const from = i ? order[i - 1] : 'start', left = order.slice(i);
-      return { index: i, from, to, t_goal_shown: TT, t_goal_commit: TT + 1, goal_view_changes: 10000, goal_hidden_ms: 123456789.123,
-        goal_events: Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : left[k % left.length], t: TT + 0.5 })), ...big(data.segments[`${from}>${to}`]) };
-    }) });
+  const orderOf = (d) => d.goals.map((g) => g.id).filter((g) => g !== d.deliver).sort((a, b) => b.length - a.length);   // 긴 id 먼저
+  const task = (id, position) => {
+    const d = datas[id], order = orderOf(d);
+    return { task_id: id, position, data_version: data.version, data_hash: `h-${id}`, t_intro_shown: TT, t_intro_ack: TT + 1, intro_played_full: false, order,
+      segments: legsOf(order, d.deliver).map(([from, to], i) => {
+        const auto = to === d.deliver, left = order.slice(order.indexOf(to));   // deliver 로 가는 구간은 목적지를 고르지 않음(기록 없음, 시각 둘이 같음)
+        return { index: i, from, to, t_goal_shown: TT, t_goal_commit: auto ? TT : TT + 1, goal_view_changes: 10000, goal_hidden_ms: 123456789.123,
+          goal_events: auto ? [] : Array.from({ length: MAX_PLAYS }, (_, k) => ({ to: k === MAX_PLAYS - 1 ? to : left[k % left.length], t: TT + 0.5 })), ...big(d.segments[`${from}>${to}`]) };
+      }) };
+  };
   // 참가자 정보는 가장 긴 선택지(UTF-8 바이트), 경험 기간은 가장 긴 정수(ROBOT_MONTHS_MAX), 척도 문항은 가장 긴 값 null(답하지 않음, 4자), 척도 시각은 소수가 붙은 큰 숫자
   const longest = (xs) => xs.reduce((a, b) => (Buffer.byteLength(b) > Buffer.byteLength(a) ? b : a));
   const scale = (keys, t) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: t + 0.123, t_submit: t + 1.123 });
   const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
-    robot_exp_kind: longest(ROBOT_EXPERIENCE_KINDS.filter((k) => k !== '없음')), robot_exp_months: ROBOT_MONTHS_MAX, robot_use_freq: longest(ROBOT_USE_FREQ), ati: scale(ATI_PAGE, TT - 9), ptt: scale(PTT.items.map((i) => i.key), TT - 7), consent: true, privacy_consent: true,
+    major_other: '가'.repeat(100), academic_other: '가'.repeat(100),
+    robot_exp_kind: ROBOT_EXPERIENCE_KINDS.filter((k) => !['없음', '답하지 않음'].includes(k)), robot_exp_other: '가'.repeat(100), robot_exp_months: ROBOT_MONTHS_MAX, robot_use_freq: longest(ROBOT_USE_FREQ),
+    robot_trust: { instrument: ROBOT_TRUST.version, ...Object.fromEntries(ROBOT_TRUST.items.map((i) => [i.key, 5])), t_shown: TT - 9 + 0.123, t_submit: TT - 8 + 0.123 }, consent: true, privacy_consent: true,
     condition: 'numbers_shown', lang: 'ko', study_version: 'x'.repeat(32), is_test: false, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },
     assignment: { source: 'server', row: 1000002, order: 'AB', tasks: [...STUDY_TASKS] }, task_order: [...STUDY_TASKS],
     practice: { task_id: PRACTICE_TASK, data_version: data.version, data_hash: data.hash, phase: 'practice', ...big(data.practice),
       check: { ...Object.fromEntries(data.metrics.flatMap((m) => [[m.key, 'unknown'], [`${m.key}_ok`, false]])), t_shown: TT + 2, t_answer: TT + 3 } },
     tasks: STUDY_TASKS.map(task),
-    survey: { path_reason: 'clearance_cm', order_reason: '전체 이동이 짧아 보이는 순서', look_at: '둘 다 비슷하게', clarity: 5, security: 5, frustration: 5, free_text: '가'.repeat(500) },
+    survey: { path_reason: 'clearance_cm', path_reason_ranking: ['clearance_cm', 'motion_cm', 'time_s', '자연스러워 보여서', '기타'], order_reason: '전체 이동이 짧아 보이는 순서', look_at: '둘 다 비슷하게', clarity: 5, security: 5, frustration: 5, free_text: '가'.repeat(500) },
     timestamps: { start: TT - 10, survey_shown: TT, survey_submit: TT + 1 }, hidden_ms: 123456789.123, user_agent: 'u'.repeat(300),
     // 문항별 시간: 모든 화면과 질문, 가장 긴 숫자(ms 는 하루 한도 바로 아래)
-    item_times: itemNames(STUDY_TASKS.map(() => order.length)).map((item) => ({ item, t_start: TT - 86_399_999, t_end: TT, ms: 86_399_999 })),
+    item_times: itemNames(STUDY_TASKS.map((id) => legsOf(orderOf(datas[id]), datas[id].deliver).map(([, to]) => to !== datas[id].deliver))).map((item) => ({ item, t_start: TT - 86_399_999, t_end: TT, ms: 86_399_999 })),
     q_times: Object.fromEntries(Object.values(QUESTIONS).flat().map((k) => [k, { t_first: TT - 86_399_999, t_last: TT, ms: 86_399_999 }])) };
+  const reasons = ['clearance_cm', 'motion_cm', 'time_s', '자연스러워 보여서', '기타'];
+  p.survey.route_reviews = p.tasks.flatMap((t) => t.segments.map((s, i) => ({ task_id: t.task_id, segment_index: i, from: s.from, to: s.to, chosen: s.chosen,
+    path_reason_ranking: reasons, reason_ranks: Object.fromEntries(reasons.map((k, r) => [k, r + 1])), other_reason: '가'.repeat(100), look_at: '둘 다 비슷하게', t_shown: TT + 0.123, t_submit: TT + 1.123 })));
   assert.deepEqual(validateSubmission(p, datas), []);   // 정말 받아들여지는 응답인지(공허하게 작은 응답으로 통과하지 않게)
   const body = JSON.stringify(p), bytes = Buffer.byteLength(body, 'utf8');
   t.diagnostic(`largest valid payload: ${bytes} bytes (limit ${MAX_BODY})`);

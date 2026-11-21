@@ -2,7 +2,7 @@
 
 사람이 로봇의 목적지 방문 순서와 구간별 경로를 고르는 휴대폰 웹 게임입니다(HRI CSI6501 팀 프로젝트).
 
-지금은 시제품입니다. 로봇은 두산 M0609 공식 공개 모델이고, 장면은 작업(`tasks/<id>/`)마다 직접 만든 단순 도형(콘셉트)입니다. 참가자는 연습 한 화면 뒤 작업 2개(칼 건네기 C1, 침대에 약 가져다주기 C4)를 하고(작업마다 목적지 5곳, 참가자에게 작업 수는 알리지 않음), 작업마다 카드에 숫자 3개(첫째는 이동 시간)가 보입니다. 경로 후보는 각 장면에서 실제 기구학과 충돌 검사로 계산한 것이며, 실제 공장 데이터가 아닙니다. 등록된 작업은 `tasks/index.mjs` 의 `TASKS` 에 있고(연습은 선반 장면 `shelf`), 본 실험 작업 `lib/config.js` 의 `STUDY_TASKS`(C1, C4)가 등록돼 있지 않으면 게임은 `shelf` 한 작업을 시험 응답으로 돌립니다.
+지금은 시제품입니다. 로봇은 두산 M0609 공식 공개 모델이고, 장면은 작업(`tasks/<id>/`)마다 직접 만든 단순 도형(콘셉트)입니다. 참가자는 연습 한 화면 뒤 작업 2개(칼 건네기 C1, 침대에 약 가져다주기 C4)를 하고(작업마다 목적지 5곳, C4 는 물건 4개를 하나씩 집어 손에 가져다주므로 물건 순서만 고르고 구간은 8개, 참가자에게 작업 수는 알리지 않음), 작업마다 카드에 숫자 3개(첫째는 이동 시간)가 보입니다. 경로 후보는 각 장면에서 실제 기구학과 충돌 검사로 계산한 것이며, 실제 공장 데이터가 아닙니다. 등록된 작업은 `tasks/index.mjs` 의 `TASKS` 에 있고(연습은 선반 장면 `shelf`), 본 실험 작업 `lib/config.js` 의 `STUDY_TASKS`(C1, C4)가 등록돼 있지 않으면 게임은 `shelf` 한 작업을 시험 응답으로 돌립니다.
 
 ## 로컬에서 실행
 
@@ -44,7 +44,7 @@ Vercel 에 이 저장소를 연결하고, 프로젝트 환경 변수에 `GOOGLE_
 
 Firebase 로도 배포할 수 있습니다. 화면은 Firebase Hosting, `api/` 는 같은 코드를 감싼 Cloud Functions(`functions/`)가 맡고, Hosting 이 `/api/start`, `/api/submit` 을 함수로 넘깁니다. main 에 push 하면 GitHub Actions(`.github/workflows/firebase-deploy.yml`)가 둘 다 배포하고, PR 에는 화면 미리보기 주소를 답니다. 콘솔 설정, 서비스 계정 역할, 저장소 비밀 값은 [DEPLOY.md](DEPLOY.md) 에 있습니다.
 
-응답에는 문항(화면)별 걸린 시간도 들어갑니다(`item_times`, `q_times`, 시트 열 `ms_*`, `t_*`). 정의는 `lib/item_times.js`.
+응답에는 문항(화면)별 걸린 시간도 들어갑니다(`item_times`, `q_times`, 시트 열 `ms_*`, `t_*`). 정의는 `lib/item_times.js`. 시트 열은 작업마다 구간 `lib/config.js` 의 `SHEET_SEGMENTS` 개만큼 있으므로, 이 값이 바뀌면 시트 첫 행을 `npm run sheet:headers` 로 다시 넣습니다.
 
 ## 로봇 모델
 
@@ -65,6 +65,7 @@ Firebase 로도 배포할 수 있습니다. 화면은 Firebase Hosting, `api/` �
 - `scripts/make_paths.mjs`: 작업마다 두산 M0609 경로 후보 계산(충돌 검사, 시간 배분, 카드 숫자, 정보량 기준 카드 묶음 고르기). `--index` 는 작업 목록만 다시 만듦
 - `public/data/tasks/<id>.json`: 작업별 경로 후보 데이터(계산 결과). 구간마다 카드 후보(`cards`)와 카드 묶음 버전(`sets`)이 있고, 화면은 버전 하나를 무작위로 보여 줍니다. `hash` 가 서버와 다르면 응답을 받지 않습니다. `index.json` 은 작업 목록
 - `scripts/power_sim.py`: 표본 크기 모의 실험(`python -I scripts/power_sim.py --help`, numpy·scipy 필요)
+- `scripts/analyze.py`: 설문 분석. 시트 `submissions` 탭(필요하면 `sessions` 탭도)을 CSV 로 내려받아 `data/export/` 에 두고 `python -I scripts/analyze.py data/export/submissions.csv --sessions data/export/sessions.csv` 로 돌립니다. 결과(`results.json`, `report.md`, 그림)는 `data/export/analysis/` 에 생기고 git 에서 빠집니다. `--selftest` 는 가상 응답으로 추정과 제외 규칙을 확인합니다(numpy·scipy·matplotlib 필요).
 - `test/`: 단위 테스트
 
 저장되는 항목과 규칙은 [GUIDELINES.md](GUIDELINES.md) 4절을 따릅니다.

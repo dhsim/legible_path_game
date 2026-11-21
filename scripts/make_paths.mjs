@@ -781,6 +781,7 @@ async function main() {
   else for (const A of [start, ...goals]) for (const B of goals) if (A.id !== B.id) jobs.push([`${A.id}>${B.id}`, A.id, B.id]);
   const demoKey = spec.demo?.join('>');
   if (demoKey && !jobs.some(([k]) => k === demoKey)) throw new Error(`demo ${demoKey} is not a segment`);
+  if (spec.deliver !== undefined && !spec.goals.some((g) => g.id === spec.deliver)) throw new Error(`deliver ${spec.deliver} is not a goal`);
   const res = await measureAll(spec.id, hasPractice ? [...jobs, ['practice', 'practice-from', 'practice-to']] : jobs, workers);
   const t1 = Date.now(), failed = [], pools = [];
   for (const [key] of jobs) {
@@ -838,6 +839,7 @@ async function main() {
     metrics: METRIC_LIST.map(metricMeta),
     start: pose(start),
     goals: goals.map((g) => ({ id: g.id, name: g.name, ...pose(g), approach_cm: Math.round((g.approach || 0) * 100) })),
+    ...(spec.deliver ? { deliver: spec.deliver } : {}),   // 물건마다 가져갈 목적지(tasks/index.mjs). 화면 흐름과 응답 검사가 읽음
     segments,
     ...(practice ? { practice } : {}),
     demo: demo ? { from: spec.demo[0], to: spec.demo[1], how: demo.how, q: demo.q, t: demo.t } : null,

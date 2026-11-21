@@ -45,9 +45,9 @@ def simulate(rng, goals, Z, n, beta, het, ana):
 
 
 def fit(X, y, pid):
-    b = np.zeros(3)
+    b = np.zeros(X[0].shape[1])   # 열 수만큼(세 숫자, 또는 위치·상호작용 열을 더한 분석 모형)
     for _ in range(30):
-        g = np.zeros(3); H = np.zeros((3, 3)); S = []
+        g = np.zeros(len(b)); H = np.zeros((len(b), len(b))); S = []
         for z, c in zip(X, y):
             u = z @ b; p = np.exp(u - u.max()); p /= p.sum(); m = p @ z
             s = z[c] - m; g += s; S.append(s)

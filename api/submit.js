@@ -16,6 +16,7 @@ export const DATAS = Object.fromEntries(read('index.json').tasks.map((t) => [t.i
 // 요청 크기 한도(UTF-8 바이트): 시트 두 칸(payload_1, payload_2)에 들어가는 글자 수. 검사를 통과하는 가장 큰 응답(작업 2개 × 목적지 5곳, 문항별 시간,
 // 화면마다 재생·목적지 바꾸기 기록 MAX_PLAYS 개, 설문 글 500자, 가장 긴 참가자 정보와 게임 전 척도 문항 13개)가 80,198 바이트(C1,C4)라 그보다 크고, 이보다 큰 응답은 어차피 시트에 다 들어가지 않는다.
 // 측정: test/api.test.js '가장 큰 응답' (node --test test/api.test.js)
+// 1.4: 로컬 재설계 기록(기타 서술, 로봇 기대 6문항, 경로 다시 보기 답)을 넣은 가장 큰 응답 75,787 바이트(shelf 5구간 × 2작업으로 넉넉하게 잼)
 export const MAX_BODY = 2 * CELL_MAX;
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method not allowed' });

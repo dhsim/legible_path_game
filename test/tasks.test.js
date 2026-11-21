@@ -52,6 +52,7 @@ for (const id of ids) {
     for (const g of spec.goals) assert.ok(isVec(g.pos) && isUnit(g.dir) && g.approach >= 0 && isText(g.name), g.id);
     for (const l of LANGS) assert.equal(new Set(spec.goals.map((g) => g.name[l])).size, spec.goals.length, `goal names (${l}) must differ`);
     assert.ok(spec.goals.every((g) => !/^[A-E]$/.test(g.name.en)), 'English goal names must not look like card labels A-E');
+    if (spec.deliver !== undefined) assert.ok(gids.includes(spec.deliver), 'deliver must be a goal id');   // 물건마다 가져갈 목적지(선택)
     if (id === PRACTICE_TASK) assert.ok(isVec(spec.practice.from.pos) && isUnit(spec.practice.from.dir) && isVec(spec.practice.to.pos) && isUnit(spec.practice.to.dir));
     else assert.equal(spec.practice, PRACTICE_TASK);
     // 지표: 정확히 3개, 첫째는 이동 시간, 라이브러리나 이 작업 metrics.mjs 에 있는 것

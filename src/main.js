@@ -4,7 +4,8 @@
 import { createScene } from './scene.js';
 import { STUDY_VERSION, CONDITIONS, LANGS, SOURCES, AGE_RANGES, MAJORS, ACADEMIC_STATUS, ROBOT_MONTHS_MAX, ROBOT_EXPERIENCE_KINDS, ROBOT_USE_FREQ, ROBOT_TRUST,
   NO_ANSWER, PATH_REASONS, ORDER_REASONS, LOOK_AT, EST_MINUTES, MAX_PLAYS, STUDY_TASKS, MAX_TASKS, PRACTICE_TASK, START_WAIT_MS } from '../lib/config.js';
-import { tendency } from '../lib/scoring.js';
+import { tendency, bestCounts } from '../lib/scoring.js';
+import { pauseButton } from '../lib/playback.js';
 import { TYPE_TEXT } from './result_text.js';
 import { STR, EN_OPTIONS, TYPES } from './i18n.js';
 import { validateSubmission, orderTasks, isMonths } from '../lib/validate.js';
@@ -195,9 +196,10 @@ function showScene(data) {
         $('view').querySelectorAll('.camera-views button').forEach((b) => b.classList.remove('on'));
         controlAction?.(type);
       },
-      onPlaybackState: (state) => {   // 재생 중일 때만 일시정지 버튼을 보인다
+      onPlaybackState: (state) => {   // 참가자가 시작한 재생 중일 때만 일시정지 버튼을 보인다(lib/playback.js). 소개의 반복 시연과 결과 화면의 첫 재생에는 없음
         const b = $('pauseMotion'); if (!b) return;
-        b.disabled = state === 'idle'; b.textContent = state === 'paused' ? L.resumeMotion : L.pauseMotion;
+        const u = pauseButton(state);
+        b.disabled = !u.visible; b.textContent = u.paused ? L.resumeMotion : L.pauseMotion;
       },
     });
     viewData = data;
@@ -415,7 +417,7 @@ const RT_KEYS = ROBOT_TRUST.items.map((x) => x.key);
 const SCALE_PAGES = [{ id: 'trust1', timer: 'ati', keys: RT_KEYS.slice(0, 3) }, { id: 'trust2', timer: 'ptt', keys: RT_KEYS.slice(3) }];
 const scaleDraft = Object.fromEntries(SCALE_PAGES.map(({ id, keys }) => [id, Object.fromEntries(keys.map((key) => [key, S.robot_trust?.[key]]))]));
 // 화면 읽기 도구가 선택지마다 어느 문항인지 읽도록 질문 글을 라디오 묶음의 이름으로 잇는다
-const scaleItem = (name, q, sc) => `<label id="q_${name}">${esc(q)}</label><div class="likert labeled" role="radiogroup" aria-labelledby="q_${name}" style="--n:${sc.labels.length}">${sc.labels.map((l, i) =>
+const scaleItem = (name, q, sc) => `<label id="q_${name}">${esc(q)}</label><div class="likert labeled" role="radiogroup" aria-labelledby="q_${name}" style="--n:${sc.labels.length};--nm:${sc.labels.length > 5 ? Math.ceil(sc.labels.length / 2) : sc.labels.length}">${sc.labels.map((l, i) =>
   `<label><input type="radio" name="${name}" value="${i + 1}"><span>${esc(l)}</span></label>`).join('')}</div>`;
 function scalePage(k) {
   panel.className = 'trust-screen';
@@ -677,12 +679,13 @@ function pickGoal(i) {
   panel.innerHTML = `<h2>${data.id === 'C4' && payloadKo ? `${i + 1}. ${payloadKo} 옮기기` : data.id === 'C1' ? L.c1GoalTitle(i + 1, data.goals.length) : L.goalTitle(i + 1, data.goals.length)}</h2>
     ${payloadStory ? `<p>${esc(payloadStory)}</p>` : ''}
     <p>${data.id === 'C1' ? L.c1GoalAsk(left) : L.goalAsk(left)}</p>
-    <p class="muted">${data.id === 'C1' ? L.c1GoalHelp : L.goalHelp}</p><p id="picked"></p><p id="err" class="error"></p>
+    <p class="muted">${data.id === 'C1' ? L.c1GoalHelp : L.goalHelp}</p><div class="goal-status"><p id="picked"></p><p id="err" class="error"></p></div>
     <button class="primary" id="go" disabled>${L.goalGo}</button>`;
   const t_goal_shown = now(), hidden0 = S.hidden_ms, goal_events = [];
   timer.start(`task${rec.position + 1}_goal_${i + 1}`, t_goal_shown);
   viewChanges = 0;
   goalTap = (id) => {
+    if (id === data.deliver) { $('err').textContent = L.errDeliver(esc(goalName(data, id))); return; }
     if (rec.order.includes(id)) { $('err').textContent = L.errVisited; return; }
     if (goal_events.at(-1)?.to === id) return;   // 지금 고른 목적지
     if (goal_events.length >= MAX_PLAYS) { $('err').textContent = L.errSwitchLimit; return; }
@@ -698,7 +701,7 @@ function pickGoal(i) {
     goalTap = null;
     const t_goal_commit = now();
     timer.end(`task${rec.position + 1}_goal_${i + 1}`, t_goal_commit);
-    segment(i, to, { t_goal_shown, t_goal_commit, goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
+    segment(to, { t_goal_shown, t_goal_commit, goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
   };
 }
 
@@ -979,23 +982,21 @@ async function submit() {
 const shownCards = (data, s) => s.shown.map((x) => cardOf(data.segments[`${s.from}>${s.to}`], x.cand_id));
 const chosenCards = (t) => t.segments.map((s) => cardOf(DATA[t.task_id].segments[`${s.from}>${s.to}`], s.chosen));
 
+// 점수와 결과 문장이 함께 쓰는 구간 목록: 구간마다 보여 준 카드들(위치 순서)과 고른 카드의 위치
+const segsForScore = () => S.tasks.flatMap((t) => t.segments.map((s) => ({ candidates: shownCards(DATA[t.task_id], s), chosenIdx: s.shown.findIndex((x) => x.cand_id === s.chosen) })));
+
 // 이번 판 기록으로 만든 개인 문단: 작업별 방문 순서, 지표별로 가장 좋은 후보를 고른 횟수, 목적지 바꾸기, 재생, 오래 고민한 구간
 function myChoices(metrics) {
   const segs = S.tasks.flatMap((t) => t.segments.map((s) => ({ s, data: DATA[t.task_id] })));
-  const best = metrics.map((m) => {
-    const withM = segs.filter(({ data }) => data.metrics.some((x) => x.key === m.key));
-    const k = withM.filter(({ s, data }) => {
-      const vals = shownCards(data, s).map((c) => c[m.key]), top = m.better === 'asc' ? Math.min(...vals) : Math.max(...vals);
-      return cardOf(data.segments[`${s.from}>${s.to}`], s.chosen)[m.key] === top;
-    }).length;
-    return { best: esc(txt(m).best), k, n: withM.length };
-  });
-  const switches = segs.reduce((a, { s }) => a + s.goal_events.length - 1, 0);
+  // 점수 막대와 같은 기준: 카드 사이 숫자 차이가 있던 구간만 세고, 막대가 "비교할 선택 부족"인 지표는 문장에서 뺀다(lib/scoring.js bestCounts)
+  const counts = bestCounts(segsForScore(), metrics);
+  const best = metrics.flatMap((m, i) => (counts[i].enough ? [{ best: esc(txt(m).best), k: counts[i].k, n: counts[i].n }] : []));
+  const switches = segs.reduce((a, { s }) => a + Math.max(0, s.goal_events.length - 1), 0);   // deliver 로 가는 구간은 기록이 비어 있음
   const plays = segs.reduce((a, { s }) => a + s.play_events.length, 0);
   const longest = segs.reduce((a, x) => (x.s.decision_ms > a.s.decision_ms ? x : a), segs[0]);
   return `<ul>
-    ${S.tasks.map((t) => { const d = DATA[t.task_id]; return `<li>${L.myRoute(esc(d.name[lang]), esc(['start', ...t.order].map((id) => goalName(d, id)).join(' → ')))}</li>`; }).join('')}
-    <li>${L.myBest(best)}</li>
+    ${S.tasks.map((t) => { const d = DATA[t.task_id]; return `<li>${L.myRoute(esc(d.name[lang]), esc(['start', ...t.segments.map((s) => s.to)].map((id) => goalName(d, id)).join(' → ')))}</li>`; }).join('')}
+    ${best.length ? `<li>${L.myBest(best)}</li>` : ''}
     <li>${L.mySwitch(switches)}</li>
     <li>${L.myPlays(plays, esc(goalName(longest.data, longest.s.from)), esc(goalName(longest.data, longest.s.to)), Math.round(longest.s.decision_ms / 100) / 10)}</li>
   </ul>`;
@@ -1011,7 +1012,7 @@ function finalRoute(t) {
 function result(notice) {
   clearDraft();
   const metrics = seenMetrics();
-  const segs = S.tasks.flatMap((t) => t.segments.map((s) => ({ candidates: shownCards(DATA[t.task_id], s), chosenIdx: s.shown.findIndex((x) => x.cand_id === s.chosen) })));
+  const segs = segsForScore();
   const r = tendency(segs, metrics), top = metrics.find((m) => m.key === r.type);
   const bars = metrics.map((m) => {
     const v = r.scores[m.key];
@@ -1028,15 +1029,15 @@ function result(notice) {
     <p class="note">${L.disclaimer}</p></div>
     <p class="muted">${esc(notice || L.thanks)}</p>`;
   // 최종 경로 다시 보기: 그 작업 장면으로 바꿔 고른 경로를 이어서 재생
-  const replay = (t) => {
+  const replay = (t, auto = false) => {   // auto: 결과 화면이 열릴 때 처음 한 번 보여 주는 재생(일시정지 버튼 없음). '다시 보기' 단추로 시작한 재생은 일시정지할 수 있다
     const v = showScene(DATA[t.task_id]), chosen = chosenCards(t);
     v.stop(); v.markOrder(t.order);
     v.showCandidates(chosen.map((c) => ({ id: c.id, q: c.q, common: c.common, color: '#1f2430' })));
-    const step = (k) => { if (k < chosen.length) { v.setPose(chosen[k].q[0]); v.play(chosen[k], () => step(k + 1), REPLAY_SPEED); } };
+    const step = (k) => { if (k < chosen.length) { v.setPose(chosen[k].q[0]); v.play(chosen[k], () => step(k + 1), REPLAY_SPEED, !auto); } };
     step(0);
   };
   panel.querySelectorAll('button.replay').forEach((b) => { b.onclick = () => replay(S.tasks[Number(b.dataset.i)]); });
-  replay(S.tasks[S.tasks.length - 1]);
+  replay(S.tasks[S.tasks.length - 1], true);
 }
 
 function resumeDraft() {

@@ -100,7 +100,8 @@ const withTimes = (p) => ({ ...p,
   item_times: [span('intro', p.timestamps.start - 500, p.timestamps.start), span('ati', p.ati.t_shown, p.ati.t_submit), span('ptt', p.ptt.t_shown, p.ptt.t_submit),
     span('practice', p.practice.t_shown, p.practice.t_confirm),
     ...p.tasks.flatMap((k, j) => [span(`task${j + 1}_intro`, k.t_intro_shown, k.t_intro_ack),
-      ...k.segments.flatMap((s, i) => [span(`task${j + 1}_goal_${i + 1}`, s.t_goal_shown, s.t_goal_commit), span(`task${j + 1}_route_${i + 1}`, s.t_shown, s.t_confirm)])]),
+      // deliver 로 가는 구간(goal_events 가 빔)은 목적지 정하기 화면이 없다
+      ...k.segments.flatMap((s, i) => [...(s.goal_events.length ? [span(`task${j + 1}_goal_${i + 1}`, s.t_goal_shown, s.t_goal_commit)] : []), span(`task${j + 1}_route_${i + 1}`, s.t_shown, s.t_confirm)])]),
     span('survey', p.timestamps.survey_shown, p.timestamps.survey_submit), ...(p.practice.check ? [span('check', p.practice.check.t_shown, p.practice.check.t_answer)] : [])],
   q_times: { age_range: { t_first: p.timestamps.start - 400, t_last: p.timestamps.start - 300, ms: 200 }, clarity: { t_first: p.timestamps.survey_shown + 100, t_last: p.timestamps.survey_shown + 900, ms: 900 } },
 });
@@ -370,4 +371,80 @@ test('재생 기록에 끝까지 봤는지(full)가 없으면 거부', () => {
 test('목적지 확정 시각이 목적지 화면보다 앞서면 거부', () => {
   const p = good(); p.tasks[0].segments[0].t_goal_commit = T - 3000;
   assert.ok(has(p, 'goal events'));
+});
+
+// deliver(tasks/index.mjs): 물건 G1, G2 를 하나씩 집어 H 로 가져간다. 참가자는 물건 순서만 고르고, 구간은 출발→G1, G1→H, H→G2, G2→H
+function deliverData(id, metrics) {
+  const d = taskData(id, metrics), ids = ['start', 'G1', 'G2', 'H'];
+  d.goals = [{ id: 'G1' }, { id: 'G2' }, { id: 'H' }]; d.deliver = 'H';
+  for (const a of ids) for (const b of ids.slice(1)) if (a !== b) d.segments[`${a}>${b}`] = entry(`${a}>${b}`, ['direct', 'over', 'under']);
+  return d;
+}
+const leg = (index, from, to, t, picked) => ({ index, from, to, goal_view_changes: 0, goal_hidden_ms: 0,
+  ...(picked ? { t_goal_shown: t - 900, t_goal_commit: t - 100, goal_events: [{ to, t: t - 200 }] } : { t_goal_shown: t - 50, t_goal_commit: t - 50, goal_events: [] }),
+  ...choice(`${from}>${to}:direct`, `${from}>${to}:over`, `${from}>${to}:direct`, t) });
+const dDatas = { ...datas, [TB]: deliverData(TB, datas[TB].metrics) };
+const legs4 = (t0) => [leg(0, 'start', 'G1', t0, true), leg(1, 'G1', 'H', t0 + 3200), leg(2, 'H', 'G2', t0 + 6400, true), leg(3, 'G2', 'H', t0 + 9600)];
+function deliverCase(segs = legs4, order = ['G1', 'G2']) {
+  const p = good();
+  p.tasks[1] = { ...p.tasks[1], order, segments: segs(T + 12000) };
+  return withTimes(p);
+}
+const dHas = (p, s) => validateSubmission(p, dDatas).some((m) => m.includes(s));
+
+test('deliver 작업: 물건마다 deliver 로 가는 구간이 이어지면 통과하고, 그 구간은 목적지 정하기 기록 없이 저장', () => {
+  const p = deliverCase();
+  assert.deepEqual(validateSubmission(p, dDatas), []);
+  const d = pickSubmission(p).tasks[1];
+  assert.deepEqual(d.order, ['G1', 'G2']);
+  assert.deepEqual(d.segments.map((s) => `${s.from}>${s.to}`), ['start>G1', 'G1>H', 'H>G2', 'G2>H']);
+  assert.deepEqual(d.segments[1].goal_events, []);
+});
+
+test('deliver 작업: deliver 를 고른 순서, deliver 구간을 건너뛴 구간, deliver 구간의 목적지 기록은 거부', () => {
+  assert.ok(dHas(deliverCase(legs4, ['G1', 'H']), 'order must visit every goal once'));
+  assert.ok(dHas(deliverCase((t0) => [leg(0, 'start', 'G1', t0, true), leg(1, 'G1', 'G2', t0 + 3200, true)]), 'segments must match order'));
+  const p = deliverCase(); p.tasks[1].segments[1].goal_events = [{ to: 'H', t: p.tasks[1].segments[1].t_goal_shown }];
+  assert.ok(dHas(p, 'task 1 segment 1 goal events invalid'));
+  const q = deliverCase(); q.tasks[1].segments[2].goal_events = [{ to: 'H', t: q.tasks[1].segments[2].t_goal_shown + 1 }, { to: 'G2', t: q.tasks[1].segments[2].t_goal_commit - 1 }];
+  assert.ok(dHas(q, 'task 1 segment 2 goal events invalid'));   // 물건을 고르는 화면에서 deliver 를 누른 기록은 남을 수 없음(화면이 막음)
+  const r = deliverCase(); r.tasks[1].segments[3].t_goal_commit += 1;
+  assert.ok(dHas(r, 'task 1 segment 3 goal events invalid'));   // 고르는 화면이 없으므로 두 시각이 같아야 함
+});
+
+// 1.4 로컬 재설계: 목적지마다 출발점에서 따로 가는 작업(구간 데이터가 'start>' 만). C4 처럼 목적지를 모두 들르면 순서가 정해져 있고(정의 순서)
+// 목적지 정하기 화면이 없다(goal_events 가 비고 시각 둘이 같음). C1 처럼 goalChoiceCount 가 있으면 그 수만큼 고른다(정하기 화면 있음)
+function independentData(id, metrics) {
+  const d = taskData(id, metrics); d.segments = {};
+  for (const b of ['G1', 'G2']) d.segments[`start>${b}`] = entry(`start>${b}`, ['direct', 'over', 'under']);
+  return d;
+}
+const iDatas = { ...datas, [TB]: independentData(TB, datas[TB].metrics) };
+const fixedLeg = (i, to, t0) => ({ index: i, from: 'start', to, t_goal_shown: t0 - 100, t_goal_commit: t0 - 100, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [],
+  ...choice(`start>${to}:direct`, `start>${to}:over`, `start>${to}:over`, t0) });
+function fixedCase(order = ['G1', 'G2']) {
+  const p = good(), t0 = T + 12000;
+  p.tasks[1].order = order; p.tasks[1].segments = order.map((to, i) => fixedLeg(i, to, t0 + i * 4000));
+  return withTimes(p);
+}
+test('출발점에서 따로 가는 작업(C4): 정해진 순서로 구간마다 출발점에서 가고, 목적지 정하기 기록 없이 통과', () => {
+  assert.deepEqual(validateSubmission(fixedCase(), iDatas), []);
+  assert.ok(!fixedCase().item_times.some((x) => x.item.startsWith('task2_goal_')));
+});
+test('출발점에서 따로 가는 작업(C4): 순서를 바꾸거나, 앞 목적지에서 출발하거나, 정하기 기록이 있으면 거부', () => {
+  const iHas = (p, s) => validateSubmission(p, iDatas).some((m) => m.includes(s));
+  assert.ok(iHas(fixedCase(['G2', 'G1']), 'order must visit every goal once'));
+  const p = fixedCase(); p.tasks[1].segments[1].from = 'G1';
+  assert.ok(iHas(p, 'task 1 segment 1 endpoints do not follow order'));
+  const q = fixedCase(); q.tasks[1].segments[0].goal_events = [{ to: 'G1', t: q.tasks[1].segments[0].t_goal_shown }];
+  assert.ok(iHas(q, 'task 1 segment 0 goal events invalid'));
+});
+test('출발점에서 따로 가는 작업 중 goalChoiceCount 가 있는 작업(C1): 한 곳을 골라 출발점에서 가고, 정하기 기록이 필요', () => {
+  const d = { ...iDatas, [TB]: { ...iDatas[TB], goalChoiceCount: 1 } };
+  const p = good(), t0 = T + 12000;
+  p.tasks[1].order = ['G2'];
+  p.tasks[1].segments = [{ ...fixedLeg(0, 'G2', t0), t_goal_commit: t0 - 50, goal_events: [{ to: 'G1', t: t0 - 90 }, { to: 'G2', t: t0 - 60 }] }];
+  assert.deepEqual(validateSubmission(withTimes(p), d), []);
+  p.tasks[1].segments[0].goal_events = [];
+  assert.ok(validateSubmission(withTimes(p), d).some((m) => m.includes('goal events invalid')));
 });
