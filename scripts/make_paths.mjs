@@ -818,7 +818,7 @@ function refine(A, B, seeds, key) {
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
 export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, minApart, distinctReasons, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE, closestOnPart };
 // 작업 전용 경로 스크립트가 같은 묶음 규칙·D 최적 설계·식별 판정을 쓸 수 있게
-export { validSets, design, summary, identifiability, shown, setsOf, useMetricsFor, CARDS, MAX_COND, arcShape, isArcRoute, info, visualGap, approachShape, tipSamples };
+export { validSets, design, summary, identifiability, shown, setsOf, useMetricsFor, CARDS, MAX_COND, arcShape, isArcRoute, info, visualGap, approachShape, tipSamples, cardLadder, isGoodApproach };
 
 // 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
 export async function specHash(id) {
