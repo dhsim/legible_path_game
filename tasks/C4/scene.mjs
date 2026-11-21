@@ -189,6 +189,8 @@ export default {
   practice: 'shelf',
   metrics: ['time_s', 'motion_cm', 'C4_object_clearance_cm'],
   independentGoals: true,
+  // 카드 묶음 판 수(scripts/make_paths.mjs setsOf): 목적지마다 구간이 하나라 판 2개로는 세 가중치가 갈리지 않음(분석 단위 C4:MED, C4:WATER 마다 D 최적, 조건수 30 이하)
+  sets: 4,
   metricsByGoal: {
     MED: ['time_s', 'motion_cm', 'C4_object_clearance_cm'],
     WATER: ['time_s', 'tilt_deg', 'C4_cup_acc'],

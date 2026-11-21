@@ -45,7 +45,8 @@ for (const id of ids) {
     assert.ok(Array.isArray(spec.people) && spec.people.every((h) => h.parts.length > 0 && h.parts.every((o) => o.r > 0 && (o.c ? isVec(o.c) : isVec(o.a) && isVec(o.b)))), 'people');
     // 출발, 목적지(정확히 5곳), 연습
     assert.ok(isVec(spec.start.pos) && isUnit(spec.start.dir), 'start');
-    assert.equal(spec.goals.length, id === 'E1' ? 3 : id === 'C4' ? 3 : 5, 'E1 has three supply destinations');
+    // 목적지 수: E1 보급 3곳, C1 건넬 곳 4곳(A~D), C4 약 접시·컵 받침 2곳(1.4 로컬 재설계에서 손 건네기를 뺌), 나머지 5곳
+    assert.equal(spec.goals.length, { E1: 3, C1: 4, C4: 2 }[id] ?? 5, `${id} destination count`);
     const gids = spec.goals.map((g) => g.id);
     assert.equal(new Set(gids).size, spec.goals.length);
     assert.ok(gids.every((g) => typeof g === 'string' && !['start', 'practice', 'practice-from', 'practice-to'].includes(g) && !g.includes('>') && !g.includes(':')), 'goal ids');

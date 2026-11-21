@@ -442,7 +442,9 @@ def selftest():
     T = load_tasks(); rng = np.random.default_rng(1)
     assert {'C1', 'C4:MED', 'C4:WATER'} <= set(T), sorted(T)
     assert T['C4:MED']['keys'] == ['time_s', 'motion_cm', 'C4_object_clearance_cm'] and T['C4:WATER']['keys'] == ['time_s', 'tilt_deg', 'C4_cup_acc']
-    assert not T['C4:WATER']['identifiable'], 'C4 WATER has one 3-card set: three weights cannot be separated'
+    # 2026-11-21 카드 묶음 재설계(scripts/make_paths.mjs 분석 단위별 D 최적, C1 은 scripts/build_c1_sets.mjs): 세 단위 모두 세 가중치를 따로 구할 수 있어야 함
+    for u in ('C1', 'C4:MED', 'C4:WATER'):
+        assert T[u]['identifiable'], (u, T[u]['why'])
 
     def legs(d, order):
         ind, dl = is_independent(d), d.get('deliver')
@@ -481,7 +483,7 @@ def selftest():
     assert [n for _, n in res['flow']] == [152, 151, 151, 151, 150], res['flow']
     assert set(res['tasks']) == {'C1', 'C4:MED', 'C4:WATER'}, set(res['tasks'])
     assert all(res['tasks'][u]['n_choices'] == 150 for u in res['tasks']), {u: t['n_choices'] for u, t in res['tasks'].items()}
-    assert res['tasks']['C4:WATER']['rq1'] is None and any(b['n'] for b in res['tasks']['C4:WATER']['best'])
+    assert all(res['tasks'][u]['rq1'] is not None for u in res['tasks']) and any(b['n'] for b in res['tasks']['C4:WATER']['best'])
     assert res['order']['C4'] is None and res['order']['C1']['n'] == 150, res['order']
     assert res['tasks']['C1']['rq2'][0]['n_said'] == 75 and len(res['robot_trust']) == 6
     md = report(res, T)
@@ -490,6 +492,14 @@ def selftest():
         figures(res, T, pathlib.Path(tmp))
         made = sorted(p.name for p in pathlib.Path(tmp).iterdir())
         assert {'fig_best_rate.png', 'fig_likert.png'} <= set(made), made
+
+    # (1b) 지금 카드 묶음으로 알려진 가중치를 다시 찾는지(단위마다 사람 1200명 = 선택 1200개, 묶음은 사람마다 무작위 한 판)
+    true = {uid: np.array([0.8, 0.4, 0.0]) for uid in T}
+    res = analyze([fake(2000 + i, T, ['C1', 'C4'] if i % 2 else ['C4', 'C1'], true, V) for i in range(1200)], T, V)
+    for u in ('C1', 'C4:MED', 'C4:WATER'):
+        for m, b in zip(res['tasks'][u]['rq1'], true[u]):
+            assert abs(m['beta_sd'] - b) < 3.5 * m['se'], (u, m['key'], m['beta_sd'], b, m['se'])
+    recovered = {u: [round(float(m['beta_sd']), 2) for m in res['tasks'][u]['rq1']] for u in ('C1', 'C4:MED', 'C4:WATER')}
 
     # (2) 가상 작업: 목적지 3곳(출발점에서 따로), 구간마다 카드 12장에서 3장씩 6묶음, 숫자 3개. 알려진 가중치를 다시 찾는지
     meta = T['shelf']['metrics'] if 'shelf' in T else T['C4:MED']['metrics']
@@ -510,6 +520,7 @@ def selftest():
     report(res, TS)
     print('selftest ok:', {'units': sorted(set(T)), 'C4:WATER identifiable': T['C4:WATER']['identifiable'],
                            'C1 identifiable': T['C1']['identifiable'], 'C4:MED identifiable': T['C4:MED']['identifiable'],
+                           'real-card beta (true 0.8, 0.4, 0)': recovered,
                            'SYN beta': [round(float(m['beta_sd']), 2) for m in res['tasks']['SYN']['rq1']]})
 
 
