@@ -32,11 +32,9 @@ test('C4 장면: 지표가 재는 머리가 화면에 그리는 사람 모형의
   assert.ok(spec.people[0].parts.some((p) => p.c && p.c.every((v, i) => near(v, HEAD.c[i], 1e-4)) && near(p.r, HEAD.r)), 'HEAD is drawn');
   const hand = spec.goals.find((g) => g.id === 'HAND');
   assert.deepEqual(hand.dir, [0, 0, -1]);
-  // 출발·목적지 방위각(경로 계산이 J1 시작값으로 씀, atan2 라 ±180° 에서 끊김) 사이 가장 넓은 빈 각이 ±180°(로봇 뒤)를 품음:
-  // 아니면 ±180° 양쪽에 놓인 가까운 두 목적지 사이에서 J1 이 거의 한 바퀴 돈다
-  const yaw = [spec.start, ...spec.goals].map((g) => Math.atan2(g.pos[1], g.pos[0])).sort((a, b) => a - b);
-  const wrapGap = yaw[0] + 2 * Math.PI - yaw[yaw.length - 1];
-  assert.ok(yaw.every((a, i) => i === 0 || a - yaw[i - 1] < wrapGap), yaw.map((a) => (a * 180 / Math.PI).toFixed(0)).join());
+  // 공통 출발점은 환자 상체 쪽에 옮긴 준비 테이블 위에 있고, 세 도착점은 모두 그보다 환자 쪽에 있다.
+  assert.ok(near(spec.start.pos[0], -0.16) && near(spec.start.pos[1], -0.63), `supply-table capsule start ${spec.start.pos}`);
+  assert.ok(spec.goals.every((g) => g.pos[0] > spec.start.pos[0]), 'all deliveries move from the supply table toward the patient');
 });
 
 test('C4 사람 모형: 팔 길이가 ANSUR 치수와 같고, 건네는 목적지가 로봇 쪽 손 바로 위, 머리는 물건과 손 사이 방위각', async () => {

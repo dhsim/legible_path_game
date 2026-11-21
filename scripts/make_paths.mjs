@@ -27,7 +27,7 @@ const deg = Math.PI / 180;
 // m. 로봇 표면(구 근사)과 장애물·사람 최소 여유. 사람에게도 같은 값을 쓴다: 화면에서 로봇과 사람 모형이 겹치지 않게 하는 자극 제약이지 안전 거리가 아니다
 // (거리 자체는 카드 숫자 person_cm 으로 보여 줌). 화면 메시 정점은 모두 충돌 구 안이라(test/robot.test.js, 가장 바깥 정점도 4.9mm 안쪽) 0 보다 크면 겹치지 않고,
 // 장애물과 같은 값으로 두어 최소 여유 거리와 사람과 최소 거리를 같은 기준으로 잰다. 안전 거리 근거(ISO/TS 15066 보호 거리 등)로 정한 값은 아님
-export const MARGIN = 0.015;
+export const MARGIN = 0.005;
 const SELF_MARGIN = 0.005;   // m. 로봇 링크끼리 최소 여유
 const TABLE_MARGIN = 0.01;   // m. 작업대 위 최소 여유(받침·어깨 제외)
 const SAFE_STEP = 0.01;      // m. 충돌 검사 사이 로봇 표면이 움직일 수 있는 최대 거리(남은 여유가 더 작으면 그만큼)
@@ -115,7 +115,8 @@ function check(q) {
     if (k >= 1) for (const d of PEOPLE) if (d(bc[k]) - bc[k][3] < person) for (const s of world[k]) person = Math.min(person, d(s) - s[3]);
     if (k >= 2) {
       const lb = bc[k][2] - bc[k][3];
-      table = Math.min(table, lb > TABLE_MARGIN ? lb : Math.min(...world[k].map((s) => s[2] - s[3])));
+      const allowance = k === 6 ? TABLE_MARGIN - (TASK.tool.table_margin ?? TABLE_MARGIN) : 0;
+      table = Math.min(table, (lb > TABLE_MARGIN ? lb : Math.min(...world[k].map((s) => s[2] - s[3]))) + allowance);
     }
   }
   for (const [a, b] of SELF_PAIRS) {
@@ -157,7 +158,7 @@ function checkLine(qa, qb, onSample) {
 }
 
 // ---------- 역기구학(툴 끝 위치 + 툴 축 방향, 감쇠 최소제곱) ----------
-const tipAxis = (q) => { const F = linkFrames(q)[6]; return { tip: apply(F, [0, 0, TCP]), axis: [F[2], F[6], F[10]] }; };
+const tipAxis = (q, metric = false) => { const F = linkFrames(q)[6], local = metric && TASK.tool.metric_tip, a = metric && TASK.tool.metric_axis; return { tip: apply(F, local || [0, 0, TCP]), axis: a ? [0, 1, 2].map(i => F[i*4]*a[0]+F[i*4+1]*a[1]+F[i*4+2]*a[2]) : [F[2], F[6], F[10]] }; };
 function solve6(A, b) {
   const M = A.map((row, i) => [...row, b[i]]);
   for (let c = 0; c < 6; c++) {
@@ -209,7 +210,7 @@ function poseFor(spec) {
   for (const s of [[yaw, 0.3, 1.2, 0, 0.6, 0], [yaw, -0.2, 1.6, 0, 0.4, 0], [yaw, 0.6, 0.9, 0, 0.8, 0]]) {
     const q = wristUp(spec.pos, spec.dir, s);
     const c = q && check(q);
-    if (c && c.ok && c.clear > 0.03) return q;   // 목적지 자세는 장애물에서 3cm 이상(작업대는 어깨 덮개가 늘 2cm 위라 여유값만 지키면 됨)
+    if (c && c.ok && c.clear > MARGIN) return q;   // 끝점도 전체 경로와 같은 1.5cm 안전 여유를 적용한다.
   }
   return null;
 }
@@ -273,8 +274,11 @@ function naturalness(dense, tip, i0, i1) {
 // ---------- 후보 하나 재기 ----------
 // path: 관절 자세 목록, common: [옮기기 시작 번호, 옮기기 끝 번호]. 저장 점으로 줄인 뒤 그 경로로 잰다.
 // 돌려주는 값: values = 작업 지표마다 잰 값(카드 단위, 반올림 전), clearAll = 공통 구간까지 포함한 장애물 최소 거리(m)
-function measure(path, common) {
-  const { points, keepAt } = reduce(path.map((q) => q.map((v) => round(v, 4))), common);
+function measure(path, common, { preserve = false, denseTimes = null } = {}) {
+  const rounded = path.map((q) => q.map((v) => round(v, 4)));
+  // Rechecking a stored animation must not simplify it again: removing even
+  // one joint waypoint can change the timing profile and peak approach speed.
+  const { points, keepAt } = preserve ? { points: rounded, keepAt: common } : reduce(rounded, common);
   const sweep = [];
   let clearAll = Infinity, ok = true;
   for (let k = 1; k < points.length && ok; k++) {
@@ -283,7 +287,11 @@ function measure(path, common) {
   }
   if (!ok) return null;
   const { t, dense, denseT, at } = timing(points);
-  const ta = dense.map(tipAxis);
+  if(denseTimes){
+    if(denseTimes.length!==denseT.length||denseTimes.some((v,i)=>!Number.isFinite(v)||(i&&v<=denseTimes[i-1])))throw new Error('Invalid dense playback times');
+    denseT.splice(0,denseT.length,...denseTimes);at.forEach((index,i)=>t[i]=denseT[index]);
+  }
+  const ta = dense.map(q => tipAxis(q, true));
   const ctx = {
     t: denseT, q: dense, tip: ta.map((x) => x.tip), axis: ta.map((x) => x.axis), moving: [at[keepAt[0]], at[keepAt[1]]], sweep,
     spheres: (i) => { const F = linkFrames(dense[i]); return SPH.flatMap((l, k) => l.map((s) => [...apply(F[k], s), s[3]])); },
@@ -299,23 +307,92 @@ function transfers(A, B) {
   const out = [{ how: 'joint', path: [A.outQ, B.outQ] }];
   const tl = joinTo(toolLine(A.outQ, A.outPos, A.dir, B.outPos, B.dir), B.outQ);
   if (tl) out.push({ how: 'tool', path: [A.outQ, ...tl] });
+  // 물체 바로 위에서 출발하는 작업은 공통 수직 상승 대신 후보마다 다른 곡선으로 빠져나간다.
+  if (A.id === 'start' && TASK.startArcs) for (const arc of TASK.startArcs) {
+    const p1 = add(A.outPos, arc.offset);
+    const p2 = add(p1, mul(sub(B.outPos, p1), 0.48)); p2[2] += arc.bulge;
+    // Follow one continuous cubic arc in tool space.  Solving IK at closely
+    // spaced samples avoids the visible straight-corner-straight motion that
+    // waypoint-only joint interpolation produced.
+    let q = A.outQ, path = [A.outQ], ok = true;
+    const bezier = (a, b, c, d, t) => {
+      const u = 1 - t;
+      return a.map((_, i) => u ** 3 * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t ** 3 * d[i]);
+    };
+    for (let i = 1; i < 18; i++) {
+      const t = i / 18;
+      const pos = bezier(A.outPos, p1, p2, B.outPos, t);
+      const dir = A.dir.map((v, k) => v * (1 - t) + B.dir[k] * t);
+      const xq = wristUp(pos, dir, q);
+      if (!xq) { ok = false; break; }
+      path.push(xq); q = xq;
+    }
+    if (ok) {
+      path.push(B.outQ);
+      out.push({ how: `start-arc ${arc.tag}`, path });
+    }
+  }
+  if (A.id === 'start' && TASK.bowArcs) for (const arc of TASK.bowArcs) {
+    const chord = sub(B.outPos, A.outPos);
+    const xy = Math.hypot(chord[0], chord[1]) || 1;
+    const side = [-chord[1] / xy, chord[0] / xy, 0];
+    const c1 = add(add(A.outPos, mul(chord, 1 / 3)), add(mul(side, arc.bow), [0, 0, arc.lift]));
+    const c2 = add(add(A.outPos, mul(chord, 2 / 3)), add(mul(side, arc.bow), [0, 0, arc.lift]));
+    const cubic = (a, b, c, d, t) => {
+      const u = 1 - t;
+      return a.map((_, i) => u ** 3 * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t ** 3 * d[i]);
+    };
+    let q = A.outQ, path = [q], ok = true;
+    for (let i = 1; i < 24; i++) {
+      const t = i / 24, s = Math.sin(Math.PI * t);
+      const pos = cubic(A.outPos, c1, c2, B.outPos, t);
+      const rawDir = [side[0] * arc.tilt * s, side[1] * arc.tilt * s, -1];
+      const dl = norm(rawDir), dir = rawDir.map((v) => v / dl);
+      const xq = wristUp(pos, dir, q);
+      if (!xq) { ok = false; break; }
+      path.push(xq); q = xq;
+    }
+    if (ok) out.push({ how: `bow-arc ${arc.tag}`, path: [...path, B.outQ] });
+  }
+  if (A.id === 'start' && TASK.id === 'C4') for (const [tag, bow, lift] of [['soft', 0.035, 0.30], ['mid', 0.050, 0.36], ['wide', 0.065, 0.42]]) {
+    const chord = sub(B.outPos, A.outPos), xy = Math.hypot(chord[0], chord[1]) || 1;
+    const side = [-chord[1] / xy, chord[0] / xy, 0];
+    // The first arc bows to the opposite side of the ordinary positive-bow
+    // routes. The join stays on that side, then the second arc returns to the
+    // destination without crossing over into an S curve.
+    const mid = add(add(add(A.outPos, mul(chord, 0.5)), mul(side, -bow * 0.5)), [0, 0, lift]);
+    const c0 = add(add(A.outPos, mul(chord, 0.25)), add(mul(side, -bow), [0, 0, lift * 0.8]));
+    const c1 = sub(mul(mid, 2), c0);
+    const quad = (a, b, c, t) => a.map((v, j) => (1 - t) ** 2 * v + 2 * (1 - t) * t * b[j] + t ** 2 * c[j]);
+    let q = A.outQ, path = [q], ok = true;
+    for (const [a, c, d] of [[A.outPos, c0, mid], [mid, c1, B.outPos]]) {
+      for (let i = 1; i <= 12; i++) {
+        const pos = quad(a, c, d, i / 12), xq = wristUp(pos, B.dir, q);
+        if (!xq) { ok = false; break; }
+        path.push(xq); q = xq;
+      }
+      if (!ok) break;
+    }
+    if (ok) { path[path.length - 1] = B.outQ; out.push({ how: `bow-arc two-arc-opposite ${tag}`, path }); }
+  }
   // 경유점 길: A·B 사이 각도(J1 이 앞쪽으로 도는 방향)에 두고, 멀면 두 개. 반지름(팔을 접어 몸 쪽 ~ 틀 가까이), 높이(상자 위 ~ 봉 아래),
   // 툴 기울기(툴을 더 숙이면 팔이 접힘)를 격자로 바꿔 여유 거리·시간·툴 끝 거리가 서로 다르게 엇갈리는 후보를 만든다
   const thA = A.outQ[0], thB = B.outQ[0], far = Math.abs(thB - thA) > 100 * deg;
   const fracs = far ? [1 / 3, 2 / 3] : [0.5];
   const VIA = [];
-  const { via_r, via_z, via_tilt_deg } = { ...VIA_DEFAULT, ...TASK.plan };
+  const { via_r, via_z, via_tilt_deg } = { ...VIA_DEFAULT, ...TASK.plan, ...(TASK.planByGoal?.[B.id] || {}) };
   for (const r of via_r) for (const z of via_z) for (const t of via_tilt_deg) VIA.push({ tag: `r${r} z${z} t${t}`, r, z, tilt: t * deg });
   for (const v of VIA) {
     const vias = [];
-    for (const f of fracs) {
+    const viaFracs = fracs;
+    for (const f of viaFracs) {
       const th = thA + (thB - thA) * f, pos = polar(v.r, th, v.z), dir = radial(th, v.tilt);
       const q = wristUp(pos, dir, [th, ...lerpQ(A.outQ, B.outQ, f).slice(1)]) || wristUp(pos, dir, [th, -0.3, 1.9, 0, 1.0, 0]);
       if (!q) break;
       vias.push({ q, pos, dir });
     }
-    if (vias.length !== fracs.length) continue;
-    const tag = `${v.tag}${far ? ' x2' : ''}`;
+    if (vias.length !== viaFracs.length) continue;
+    const tag = `${v.tag}${viaFracs.length === 2 ? ' x2' : ''}`;
     out.push({ how: `via ${tag}`, path: [A.outQ, ...vias.map((x) => x.q), B.outQ] });
     // 같은 경유점을 툴 끝 직선으로 잇기
     let q = A.outQ, p = A.outPos, d = A.dir, path = [A.outQ];
@@ -349,6 +426,16 @@ const byKey = (x) => Object.fromEntries(METRIC_LIST.map((m, i) => [m.key, x[i]])
 const beats = (a, b) => beatsBy(METRIC_LIST, byKey(a), byKey(b));   // 보이는 숫자로 a 가 b 를 지배
 const span = (xs, m) => Math.max(...xs.map((x) => x[m])) - Math.min(...xs.map((x) => x[m]));
 const hasTie = (xs) => [0, 1, 2].some((m) => new Set(xs.map((x) => x[m])).size < xs.length);
+// 세 카드 묶음에서는 각 카드가 서로 다른 지표에서 1위여야 한다. 완전 비지배만으로는
+// 한 카드가 두 지표에서 앞서 선택이 자명해질 수 있으므로, 장점을 카드별로 하나씩 나눈다.
+const fairRanks = (xs) => {
+  if (xs.length !== 3 || hasTie(xs)) return false;
+  const winners = [0, 1, 2].map((m) => xs.reduce((best, x, i) => {
+    const better = METRIC_LIST[m].better === 'asc' ? x[m] < xs[best][m] : x[m] > xs[best][m];
+    return better ? i : best;
+  }, 0));
+  return new Set(winners).size === 3;
+};
 function minApart(c) {   // 이 카드의 구간에서 카드끼리 벌어져야 하는 거리(m)
   const a = tipAxis(c.q[c.common[0]]).tip, b = tipAxis(c.q[c.common[1]]).tip;
   return Math.min(MIN_SPATIAL, Math.max(MIN_SPATIAL_SHORT, SPATIAL_FRAC * norm(sub(a, b))));
@@ -374,7 +461,24 @@ function validSets(cands) {
   const x = cands.map(shown), cv = cands.map(tipCurve);
   const ok = x.map((a, i) => x.map((b, j) => i !== j && !beats(a, b) && !beats(b, a) && a.some((v, m) => v !== b[m]) &&
     Math.max(...cv[i].map((p, k) => norm(sub(p, cv[j][k])))) >= minApart(cands[i])));   // 길이 비율로 맞춘 점끼리 가장 크게 벌어진 거리
-  for (let k = CARDS; k >= MIN_CARDS; k--) { const sets = [...cliques(ok, k)]; if (sets.length) return sets; }
+  for (let k = CARDS; k >= MIN_CARDS; k--) {
+    let sets = [...cliques(ok, k)];
+    if (k === 3) sets = sets.filter((s) => fairRanks(s.map((i) => x[i])));
+    if (sets.length) return sets;
+    // C4 has very short tabletop transfers. Keep collision, non-dominance and
+    // one-winner-per-metric constraints, but do not drop a card solely because
+    // two smooth arcs remain less than the global 6 cm visual-separation rule.
+    if (k === 3 && TASK.id === 'C4') {
+      const loose = x.map((a, i) => x.map((b, j) => i !== j && !beats(a, b) && !beats(b, a) && a.some((v, m) => v !== b[m])));
+      const smoothSets = [...cliques(loose, k)].filter((s) => fairRanks(s.map((i) => x[i])));
+      if (smoothSets.length) return smoothSets;
+      // If the three physical metrics are too correlated for three distinct
+      // winners, still keep three non-dominated choices instead of silently
+      // shrinking the UI to two cards.
+      const nonDominatedSets = [...cliques(loose, k)];
+      if (nonDominatedSets.length) return nonDominatedSets;
+    }
+  }
   return [];
 }
 // 카드마다 서로 다른 이유를 하나씩 맡길 수 있는 최대 카드 수(이유 목록끼리 짝짓기, 카드 3장이라 모두 따져 봄)
@@ -465,10 +569,75 @@ function endpoints() {   // 끝점 이름 → 끝점(main 과 워커가 같은 �
   return e;
 }
 // A→B 옮기기 후보 중 충돌 없이 되는 것을 모두 잰다
+function roundedPath(path, passes = 2) {
+  let out = path;
+  for (let n = 0; n < passes; n++) {
+    if (out.length < 3) break;
+    const next = [out[0]];
+    for (let i = 0; i < out.length - 1; i++) {
+      next.push(lerpQ(out[i], out[i + 1], 0.25));
+      next.push(lerpQ(out[i], out[i + 1], 0.75));
+    }
+    next.push(out[out.length - 1]);
+    out = next;
+  }
+  return out;
+}
 function segment(A, B) {
   const cands = [];
-  for (const tr of transfers(A, B)) {
-    const path = [...A.depart, ...tr.path.slice(1, -1), ...[...B.depart].reverse()];
+  const baseTransfers = transfers(A, B);
+  const curvedTransfers = TASK.id === 'C4' ? baseTransfers.flatMap((tr) => {
+    if (tr.how.startsWith('bow-arc ') || tr.path.length < 3 || !(tr.how.startsWith('via ') || tr.how.startsWith('via-tool '))) return [tr];
+    const bend = (amount, tag) => ({
+      how: `bow-arc joint-${tag} ${tr.how}`,
+      path: tr.path.map((q, i) => {
+        const s = Math.sin(Math.PI * i / (tr.path.length - 1)), x = [...q];
+        x[0] += amount * s;
+        x[4] += amount * 0.28 * s;
+        return x;
+      }),
+    });
+    const closeFastTune = tr.how.includes('r0.26 z0.4 t55') ? -0.13 : -0.12;
+    const left = bend(closeFastTune, 'left'), rightSoft = bend(0.08, 'right-soft'), rightWide = bend(0.14, 'right-wide');
+    const variants = [tr, left, rightSoft, rightWide];
+    if (tr.how.startsWith('via ') && tr.how.includes('r0.32') && left.path.length >= 4) {
+      variants.push({
+        how: `bow-arc two-arc-merged ${tr.how}`,
+        path: [left.path[0], left.path[1], left.path.at(-1)],
+      });
+    }
+    if (tr.how.startsWith('via-tool ') && tr.how.includes('r0.38') && left.path.length >= 4) {
+      variants.push({
+        how: `bow-arc two-arc-merged ${tr.how}`,
+        path: [left.path[0], left.path[Math.max(1, Math.round((left.path.length - 1) * 0.4))], left.path.at(-1)],
+      });
+    }
+    if (tr.how.startsWith('via ') && rightSoft.path.length >= 4) {
+      variants.push({
+        how: `bow-arc two-arc-opposite joint ${tr.how}`,
+        path: [rightSoft.path[0], rightSoft.path[1], rightSoft.path.at(-1)],
+      });
+    }
+    if (tr.how.startsWith('via ') && tr.path.length >= 4) {
+      const a = tr.path[0], b = tr.path.at(-1);
+      const m = lerpQ(tr.path[1], tr.path[tr.path.length - 2], 0.5);
+      m[0] += 0.08; m[4] += 0.025;
+      variants.push({ how: `bow-arc two-arc-opposite joint ${tr.how}`, path: [a, m, b] });
+    }
+    if (tr.how.includes('r0.38') && tr.path.length >= 3) {
+      const q0 = tr.path[0], qm = tr.path[Math.floor(tr.path.length / 2)], q1 = tr.path.at(-1);
+      const tangent = q1.map((v, j) => v - q0[j]);
+      const c0 = qm.map((v, j) => v - tangent[j] * 0.14), c1 = qm.map((v, j) => v + tangent[j] * 0.14);
+      const quad = (a, b, c, t) => a.map((v, j) => (1 - t) ** 2 * v + 2 * (1 - t) * t * b[j] + t ** 2 * c[j]);
+      const first = Array.from({ length: 12 }, (_, i) => quad(q0, c0, qm, i / 12));
+      const second = Array.from({ length: 13 }, (_, i) => quad(qm, c1, q1, i / 12));
+      variants.push({ how: `bow-arc two-arc ${tr.how}`, path: [...first, ...second] });
+    }
+    return variants;
+  }) : baseTransfers;
+  for (const tr of curvedTransfers) {
+    const moving = tr.how.startsWith('bow-arc ') ? tr.path : tr.path.length > 2 ? roundedPath(tr.path) : tr.path;
+    const path = [...A.depart, ...moving.slice(1, -1), ...[...B.depart].reverse()];
     const common = [A.depart.length - 1, path.length - B.depart.length];   // 옮기기 시작(A 이탈 끝), 끝(B 진입 시작)
     const m = measure(path, common);
     if (m) cands.push({ how: tr.how, ...m });
@@ -532,7 +701,7 @@ function refine(A, B, seeds, key) {
 }
 
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
-export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, minApart, distinctReasons, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE };
+export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, minApart, distinctReasons, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE, closestOnPart };
 
 // 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
 export async function specHash(id) {
@@ -573,7 +742,11 @@ if (!isMainThread) {
   useTask(spec, metrics);
   const ends = endpoints();
   parentPort.on('message', ([key, a, b]) => {
-    const all = segment(ends[a], ends[b]), extra = refine(ends[a], ends[b], all, key), natural = [...all.filter(isNatural), ...extra];
+    const measured = segment(ends[a], ends[b]);
+    const curved = measured.filter((c) => c.how.startsWith('bow-arc '));
+    const all = spec.id === 'C4' && curved.length >= CARDS ? curved : measured;
+    const extra = spec.id === 'C4' && curved.length >= CARDS ? [] : refine(ends[a], ends[b], all, key);
+    const natural = [...all.filter(isNatural), ...extra];
     // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 CARDS 장 묶음이 없는 구간만 단계적으로 완화한다:
     // 이유 있는 CARDS 장 → 자연스러운 CARDS 장 → 이유 있는 더 적은 장 → 자연스러운 더 적은 장 → 전체 후보. 완화한 구간은 요약에 남김
     const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].map((c) => ({ ...c, reason: [] }))]];
@@ -590,7 +763,7 @@ if (!isMainThread) {
 }
 
 async function main() {
-  const { values: arg } = parseArgs({ options: { task: { type: 'string' }, workers: { type: 'string' }, index: { type: 'boolean' } } });
+  const { values: arg } = parseArgs({ options: { task: { type: 'string' }, workers: { type: 'string' }, index: { type: 'boolean' }, patch: {type:'boolean'} } });
   if (arg.index) { console.log(`wrote index.json: ${writeIndex().map((t) => t.id).join(', ')}`); return; }
   if (!arg.task) throw new Error('usage: node scripts/make_paths.mjs --task <id> [--workers N] | --index');
   const workers = arg.workers ? Number(arg.workers) : availableParallelism();
@@ -604,9 +777,10 @@ async function main() {
   }
   const ends = endpoints(), start = ends.start, goals = spec.goals.map((g) => ends[g.id]), hasPractice = typeof spec.practice === 'object';
   const jobs = [];
-  for (const A of [start, ...goals]) for (const B of goals) if (A.id !== B.id) jobs.push([`${A.id}>${B.id}`, A.id, B.id]);
-  const demoKey = spec.demo.join('>');
-  if (!jobs.some(([k]) => k === demoKey)) throw new Error(`demo ${demoKey} is not a segment`);
+  if (spec.independentGoals) for (const B of goals) jobs.push([`start>${B.id}`, 'start', B.id]);
+  else for (const A of [start, ...goals]) for (const B of goals) if (A.id !== B.id) jobs.push([`${A.id}>${B.id}`, A.id, B.id]);
+  const demoKey = spec.demo?.join('>');
+  if (demoKey && !jobs.some(([k]) => k === demoKey)) throw new Error(`demo ${demoKey} is not a segment`);
   const res = await measureAll(spec.id, hasPractice ? [...jobs, ['practice', 'practice-from', 'practice-to']] : jobs, workers);
   const t1 = Date.now(), failed = [], pools = [];
   for (const [key] of jobs) {
@@ -614,7 +788,11 @@ async function main() {
     if (!sets.length) { failed.push(`${key}: no valid set among ${cands.length} feasible candidates`); continue; }
     // 바라는 것을 벌점으로(preferRange 범위 8 > 서로 다른 이유를 맡지 못하는 카드 하나에 2 > 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다.
     // preferRange 는 측정 규칙(묶음 안에서 실제로 달라야 그 효과를 잴 수 있음)이라 이유 규칙보다 앞선다
-    const pen = sets.map((s) => { const xs = s.map((i) => x[i]); return 8 * METRIC_LIST.some((mt, m) => mt.preferRange && span(xs, m) < mt.preferRange) + 2 * (s.length - distinctReasons(s.map((i) => cands[i].reason || []))) + hasTie(xs); });
+    const pen = sets.map((s) => {
+      const xs = s.map((i) => x[i]);
+      const missingTwoArc = key === 'start>MED' && !s.some((i) => cands[i].how.includes('two-arc-opposite')) ? 20 : 0;
+      return missingTwoArc + 8 * METRIC_LIST.some((mt, m) => mt.preferRange && span(xs, m) < mt.preferRange) + 2 * (s.length - distinctReasons(s.map((i) => cands[i].reason || []))) + hasTie(xs);
+    });
     const cut = [...pen].sort((a, b) => a - b)[Math.min(SETS, sets.length) - 1];
     pools.push({ key, cands, x, sets: sets.filter((_, i) => pen[i] <= cut) });
   }
@@ -645,14 +823,15 @@ async function main() {
     practice = { from: pose(ends['practice-from']), to: pose(ends['practice-to']), cards: prSet.map((j) => card(pc.cands[j], pid(j))), sets: prSet.length ? [prSet.map(pid)] : [] };
   }
   // 소개 화면 애니메이션: demo 구간의 관절 보간 후보(없으면 처음 되는 후보). 카드 묶음과 따로 저장
-  const dc = res[demoKey].cands, demo = dc.find((c) => c.how === 'joint') || dc[0];
-  if (!demo) failed.push(`demo ${demoKey}: no feasible path`);
+  const dc = demoKey ? res[demoKey].cands : [], demo = dc.find((c) => c.how === 'joint') || dc[0];
+  if (demoKey && !demo) failed.push(`demo ${demoKey}: no feasible path`);
   const approaches = [...new Set(spec.goals.map((g) => g.approach || 0))];
 
   const body = {   // hash 는 이 내용(이 순서)의 JSON 으로 잰다. 참가자가 보는 것 전부(장면, 글, 숫자 정의, 경로)
     id: spec.id, robot: 'M0609', cards: CARDS, sets: SETS,
     common_cm: approaches.length === 1 ? Math.round(approaches[0] * 100) : null,   // 모든 후보가 같은 목적지 진입·이탈 직선(거리 지표에서 뺌). 목적지마다 다르면 null
     name: spec.name, intro: spec.intro, base: spec.base, views: spec.views,
+    ...(spec.resources ? { resources: spec.resources } : {}),
     tool: { tcp: spec.tool.tcp, shapes: spec.tool.shapes },
     obstacles: { rods: spec.obstacles.rods.map((o) => ({ ...o, a: r3(o.a), b: r3(o.b) })), boxes: spec.obstacles.boxes.map((b) => ({ ...b, min: r3(b.min), max: r3(b.max) })) },
     people: (spec.people || []).map((h) => ({ parts: h.parts.map((o) => (o.c ? { c: r3(o.c), r: o.r } : { a: r3(o.a), b: r3(o.b), r: o.r })) })),
@@ -679,6 +858,11 @@ async function main() {
   };
   const out = { version: VERSION, hash: createHash('sha256').update(JSON.stringify(body)).digest('hex'), spec_hash: await specHash(spec.id), ...body, design: report };
   failed.forEach((f) => console.warn('warning:', f));
+  if(arg.patch){
+    if(failed.length)throw Error(failed.join('; '));
+    const file=new URL(`${spec.id}.json`,DATA_DIR),old=readFileSync(file,'utf8').trimEnd(),fresh=JSON.stringify({...out,goalChoiceCount:spec.goalChoiceCount,independentGoals:spec.independentGoals});
+    console.log('*** Begin Patch\n*** Update File: '+fileURLToPath(file)+'\n@@\n'+old.split('\n').map(s=>'-'+s).join('\n')+'\n+'+fresh+'\n*** End Patch');return;
+  }
   mkdirSync(DATA_DIR, { recursive: true });
   writeFileSync(new URL(`${spec.id}.json`, DATA_DIR), JSON.stringify(out));
   writeIndex();

@@ -1,0 +1,16 @@
+C4 bedside-delivery scene assets
+
+Cup by Kenney
+https://poly.pizza/m/aSF8ANEIsX
+CC0 1.0 (Public Domain)
+
+Pill bottle by Poly by Google
+https://poly.pizza/m/1rtnvryfQZl
+Creative Commons Attribution 3.0
+
+Glasses by iPoly3D
+https://poly.pizza/m/LYEp20yfFh
+CC0 1.0 (Public Domain)
+
+The files are stored locally so the experiment does not depend on a third-party
+asset server while a participant is completing the task.

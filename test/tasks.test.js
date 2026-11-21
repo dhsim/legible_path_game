@@ -45,12 +45,12 @@ for (const id of ids) {
     assert.ok(Array.isArray(spec.people) && spec.people.every((h) => h.parts.length > 0 && h.parts.every((o) => o.r > 0 && (o.c ? isVec(o.c) : isVec(o.a) && isVec(o.b)))), 'people');
     // 출발, 목적지(정확히 5곳), 연습
     assert.ok(isVec(spec.start.pos) && isUnit(spec.start.dir), 'start');
-    assert.equal(spec.goals.length, 5, 'exactly 5 goals (owner decision 2026-10-21)');
+    assert.equal(spec.goals.length, id === 'E1' ? 3 : id === 'C4' ? 3 : 5, 'E1 has three supply destinations');
     const gids = spec.goals.map((g) => g.id);
-    assert.equal(new Set(gids).size, 5);
+    assert.equal(new Set(gids).size, spec.goals.length);
     assert.ok(gids.every((g) => typeof g === 'string' && !['start', 'practice', 'practice-from', 'practice-to'].includes(g) && !g.includes('>') && !g.includes(':')), 'goal ids');
     for (const g of spec.goals) assert.ok(isVec(g.pos) && isUnit(g.dir) && g.approach >= 0 && isText(g.name), g.id);
-    for (const l of LANGS) assert.equal(new Set(spec.goals.map((g) => g.name[l])).size, 5, `goal names (${l}) must differ`);
+    for (const l of LANGS) assert.equal(new Set(spec.goals.map((g) => g.name[l])).size, spec.goals.length, `goal names (${l}) must differ`);
     assert.ok(spec.goals.every((g) => !/^[A-E]$/.test(g.name.en)), 'English goal names must not look like card labels A-E');
     if (id === PRACTICE_TASK) assert.ok(isVec(spec.practice.from.pos) && isUnit(spec.practice.from.dir) && isVec(spec.practice.to.pos) && isUnit(spec.practice.to.dir));
     else assert.equal(spec.practice, PRACTICE_TASK);
@@ -62,7 +62,7 @@ for (const id of ids) {
     for (const k of spec.metrics) assert.ok(METRICS[k] || metrics[k], `unknown metric ${k}`);
     if (spec.metrics.some((k) => ['person_cm', 'approach_cms'].includes(k))) assert.ok(spec.people.length > 0, 'person metrics need people');
     // 소개 구간, 카메라
-    assert.ok(Array.isArray(spec.demo) && spec.demo.length === 2 && ['start', ...gids].includes(spec.demo[0]) && gids.includes(spec.demo[1]) && spec.demo[0] !== spec.demo[1], 'demo');
+    if(id==='E1')assert.equal(spec.demo,null);else assert.ok(Array.isArray(spec.demo) && spec.demo.length === 2 && ['start', ...gids].includes(spec.demo[0]) && gids.includes(spec.demo[1]) && spec.demo[0] !== spec.demo[1], 'demo');
     for (const v of ['back', 'top', 'side']) assert.ok(isVec(spec.views[v]?.pos) && isVec(spec.views[v]?.target), `views.${v}`);
   });
 

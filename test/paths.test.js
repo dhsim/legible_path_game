@@ -35,10 +35,11 @@ for (const d of tasks) {
   test(`${w} 방문 순서마다 필요한 구간이 모두 있고, 구간마다 1~sets 판의 서로 다른 묶음(MIN_CARDS~CARDS 장, 대부분 CARDS 장)`, async () => {
     const ids = d.goals.map((g) => g.id), { spec } = await loadTask(d.id);
     assert.deepEqual(ids, spec.goals.map((g) => g.id));   // 목록이 비어 아래 검사가 공허하게 통과하지 않게, 작업 정의의 목적지 목록과 대조
-    assert.equal(Object.keys(d.segments).length, ids.length * ids.length);   // 출발 위치에서 ids.length 개 + 목적지끼리 방향별
+    assert.equal(Object.keys(d.segments).length, spec.independentGoals ? ids.length : ids.length * ids.length);
     assert.equal(d.cards, CARDS);
     assert.ok(Number.isInteger(d.sets) && d.sets >= 1);
-    for (const from of ['start', ...ids]) for (const to of ids) if (from !== to) assert.ok(d.segments[`${from}>${to}`]?.sets.length >= 1, `${from}>${to}`);
+    const froms = spec.independentGoals ? ['start'] : ['start', ...ids];
+    for (const from of froms) for (const to of ids) if (from !== to) assert.ok(d.segments[`${from}>${to}`]?.sets.length >= 1, `${from}>${to}`);
     for (const [key, g] of groups) {
       const cardIds = g.cards.map((c) => c.id);
       assert.equal(new Set(cardIds).size, cardIds.length, `${key} duplicate card ids`);
@@ -62,8 +63,9 @@ for (const d of tasks) {
   });
 
   test(`${w} 재생 시각은 0 에서 시작해 늘어나기만 하고, 표시 시간과 같음(소개 경로 포함)`, () => {
-    assert.ok(d.demo && d.demo.q.length >= 2, 'demo path missing');
-    for (const [, c] of [...allCards, ['demo', d.demo]]) {
+    if(d.id!=='E1')assert.ok(d.demo && d.demo.q.length >= 2, 'demo path missing');
+    else assert.equal(d.demo,null,'emergency introduction must not reveal candidate routes');
+    for (const [, c] of [...allCards, ...(d.demo ? [['demo', d.demo]] : [])]) {
       assert.equal(c.t.length, c.q.length, c.id);
       assert.equal(c.t[0], 0, c.id);
       assert.ok(c.t.every((v, i) => i === 0 || v >= c.t[i - 1]), c.id);

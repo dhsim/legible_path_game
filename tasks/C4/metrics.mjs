@@ -33,6 +33,50 @@ export function headApproach(c, head = HEAD) {
 }
 
 export default {
+  C4_cup_acc: {
+    key: 'C4_cup_acc', label: { ko: '컵 최대 가속도', en: 'Peak cup acceleration' }, unit: { ko: 'm/s²', en: 'm/s²' },
+    better: 'asc', decimals: 1, minDiff: 0.1, total: 'max',
+    compute: (c) => {
+      const [i0, i1] = c.moving; let peak = 0;
+      for (let i = i0 + 1; i < i1; i++) {
+        const dt0 = c.t[i] - c.t[i - 1], dt1 = c.t[i + 1] - c.t[i];
+        if (!(dt0 > 0 && dt1 > 0)) continue;
+        const a = [0, 1].map((k) => ((c.tip[i + 1][k] - c.tip[i][k]) / dt1 - (c.tip[i][k] - c.tip[i - 1][k]) / dt0) / ((dt0 + dt1) / 2));
+        peak = Math.max(peak, Math.hypot(...a));
+      }
+      return peak;
+    },
+    text: {
+      ko: { note: '컵 최대 가속도: 이동 중 컵이 수평 방향으로 받은 가장 큰 가속도.', ask: '컵 최대 가속도가 가장 작은 경로는?', best: '컵을 가장 부드럽게 옮기는 길', bar: '부드러운 이동', type: '부드러운 운반형', line: '컵의 급격한 움직임이 적은 경로를 자주 골랐어요', title: '부드러운 운반자', about: ['컵 최대 가속도가 작은 쪽을 고른 정도가 가장 컸어요.', '구간마다 고른 카드의 컵 가속도 순위를 평균한 값이에요.'] },
+      en: { note: 'Peak horizontal acceleration of the cup while moving.', ask: 'Which route has the lowest cup acceleration?', best: 'the gentlest route', bar: 'Gentle motion', type: 'Gentle carrier', line: 'You often chose gentler cup motions.', title: 'The Gentle Carrier', about: ['You leaned toward lower cup acceleration.', 'This averages the rank of your choices on cup acceleration.'] },
+    },
+  },
+  C4_object_clearance_cm: {
+    key: 'C4_object_clearance_cm',
+    label: { ko: '컵과의 최소 거리', en: 'Min. distance to cup' },
+    unit: { ko: 'cm', en: 'cm' },
+    better: 'desc', decimals: 0, minDiff: 1, total: 'min', preferRange: 1,
+    compute: (c) => {
+      const [i0, i1] = c.moving, start = c.tip[i0];
+      const route = c.sweep.filter((s, i) => s.moving && i >= i0 && i <= i1 && norm(sub(c.tip[i], start)) >= 0.08);
+      const samples = route.length ? route : c.sweep.filter((s) => s.moving);
+      return Math.min(...samples.map((s) => s.obstacle)) * 100;
+    },
+    text: {
+      ko: {
+        note: '이동 중 로봇과 주변 물체 사이의 최소 거리.',
+        ask: '주변 물체와 최소 거리가 가장 큰 경로는?', best: '주변 물체에서 가장 멀리 움직이는 길', bar: '물체와 거리',
+        type: '주변 물체 거리형', line: '이번에는 주변 물체와 거리를 두는 경로를 자주 골랐어요', title: '세심한 이동 관리자',
+        about: ['카드 숫자 가운데 주변 물체와 최소 거리가 큰 쪽을 고른 정도가 가장 컸어요.', '이 점수는 구간마다 고른 카드가 주변 물체와 최소 거리에서 몇 등이었는지를 평균한 값이에요.'],
+      },
+      en: {
+        note: 'Minimum distance between the moving robot and the cup on the supply table.',
+        ask: 'Which route has the largest minimum distance to the cup?', best: 'the route farthest from the cup', bar: 'Cup clearance',
+        type: 'Cup-clearance first', line: 'You often chose routes farther from the cup.', title: 'The Careful Mover',
+        about: ['You leaned most toward a larger minimum distance to the cup.', 'This score averages how your chosen card ranked on cup clearance.'],
+      },
+    },
+  },
   C4_head_cm: {
     key: 'C4_head_cm', label: { ko: '머리와 최소 거리', en: 'Min. distance to head' }, unit: { ko: 'cm', en: 'cm' },
     // minDiff: 카드에 보이는 가장 작은 차이(1cm). lib/metrics.js person_cm 과 같은 이유(지각 문턱값 근거 없음)
