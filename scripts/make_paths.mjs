@@ -514,7 +514,9 @@ function minApart(c) {   // 이 카드의 구간에서 카드끼리 벌어져야
   const a = tipAxis(c.q[c.common[0]]).tip, b = tipAxis(c.q[c.common[1]]).tip;
   return Math.min(MIN_SPATIAL, Math.max(MIN_SPATIAL_SHORT, SPATIAL_FRAC * norm(sub(a, b))));
 }
-function tipCurve(c) {   // 툴 경로를 같은 간격 20점으로
+// exact: 마지막 점을 바르게(spatial 규칙을 쓰는 작업). 기본(false)은 예전 계산 그대로 — 더한 길이의 반올림 오차로 마지막 점이 첫 점이 되는 경우가 있어
+// 거리가 부풀 수 있지만, 이미 만든 다른 작업 데이터(shelf 등)의 묶음 검사가 이 계산에 맞춰져 있어 바꾸지 않음(2026-11-21 C4 재설계 때 발견)
+function tipCurve(c, exact = false) {   // 툴 경로를 같은 간격 20점으로
   const pts = [];
   for (let k = 1; k < c.q.length; k++) for (let i = 0; i < 10; i++) pts.push(tipAxis(lerpQ(c.q[k - 1], c.q[k], i / 10)).tip);
   pts.push(tipAxis(c.q[c.q.length - 1]).tip);
@@ -522,8 +524,8 @@ function tipCurve(c) {   // 툴 경로를 같은 간격 20점으로
   for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + norm(sub(pts[i], pts[i - 1])));
   return Array.from({ length: 20 }, (_, k) => {
     const s = (L[L.length - 1] * k) / 19, i = L.findIndex((x) => x >= s);
-    if (i < 0) return pts[pts.length - 1];   // 마지막 점: 더한 길이의 반올림 오차로 s 가 L 끝보다 아주 조금 클 때(예전엔 첫 점을 돌려 거리가 부풀었음)
-    if (i === 0) return pts[0];
+    if (i < 0 && exact) return pts[pts.length - 1];
+    if (i <= 0) return pts[0];
     return add(pts[i - 1], mul(sub(pts[i], pts[i - 1]), (s - L[i - 1]) / (L[i] - L[i - 1] || 1)));
   });
 }
@@ -548,7 +550,7 @@ const apartOk = (a, b, ca, cb) => {
   return g.max_cm >= r.max_cm && Math.max(g.top_cm, g.side_cm) >= r.view_cm;
 };
 function validSets(cands) {
-  const x = cands.map(shown), cv = cands.map(tipCurve);
+  const x = cands.map(shown), cv = cands.map((c) => tipCurve(c, !!TASK.spatial));
   const ok = x.map((a, i) => x.map((b, j) => i !== j && !beats(a, b) && !beats(b, a) && a.some((v, m) => v !== b[m]) &&
     apartOk(cands[i], cands[j], cv[i], cv[j])));   // 길이 비율로 맞춘 점끼리 벌어진 거리
   for (let k = CARDS; k >= MIN_CARDS; k--) {

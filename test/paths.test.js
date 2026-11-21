@@ -92,11 +92,15 @@ for (const d of tasks) {
   test(`${w} 한 묶음 안에서 표시 숫자로 한 카드가 다른 카드를 앞서거나 같은 숫자인 경우가 없고(회의록 규칙), 툴 경로가 눈에 띄게 다름`, async () => {
     const { spec, metrics } = await loadTask(d.id);
     useTask(spec, metrics);   // tipCurve 가 이 작업의 툴 길이를 쓰게
-    const same = (a, b) => keys.every((k) => a[k] === b[k]);
     const curve = new Map(allCards.map(([, c]) => [c.id, tipCurve(c)]));
     const apart = (a, b) => Math.max(...curve.get(a.id).map((p, i) => Math.hypot(...p.map((v, k) => v - curve.get(b.id)[i][k]))));
     const bad = [];
-    for (const [key, cs] of allSets) for (const a of cs) for (const b of cs) if (a !== b && (beats(d.metrics, a, b) || same(a, b) || apart(a, b) < minApart(a))) bad.push(`${key}: ${a.id} vs ${b.id}`);
+    // 목적지마다 카드 숫자가 다르면(metricsByGoal, C4) 그 구간 카드에 보이는 세 숫자로 잰다
+    const shownMetrics = (key) => { const g = d.metricsByGoal?.[key.split('>')[1]]; return g ? g.map((k) => [...d.metrics, ...(d.metrics_extra || [])].find((m) => m.key === k)) : d.metrics; };
+    for (const [key, cs] of allSets) for (const a of cs) for (const b of cs) {
+      const ms = shownMetrics(key), sameShown = ms.every((m) => a[m.key] === b[m.key]);
+      if (a !== b && (beats(ms, a, b) || sameShown || apart(a, b) < minApart(a))) bad.push(`${key}: ${a.id} vs ${b.id}`);
+    }
     assert.deepEqual(bad, []);
   });
 
