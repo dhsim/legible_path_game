@@ -854,19 +854,11 @@ function measureAll(task, jobs, workers) {
   });
   return Promise.all(Array.from({ length: Math.min(workers, jobs.length) }, run)).then(() => res);
 }
-if (!isMainThread) {
-  const { spec, metrics } = await loadTask(workerData.task);
-  useTask(spec, metrics);
-  const ends = endpoints();
-  parentPort.on('message', ([key, a, b]) => {
-    useMetricsFor(b);   // 이 구간의 카드 숫자로 이유·묶음 규칙을 잰다(연습은 작업 지표)
-    const measured = segment(ends[a], ends[b]);
-    const curved = measured.filter((c) => c.how.startsWith('bow-arc '));
-    const all = spec.id === 'C4' && curved.length >= CARDS ? curved : measured;
-    const extra = spec.id === 'C4' && curved.length >= CARDS ? [] : refine(ends[a], ends[b], all, key);
+// 잰 후보에서 카드가 될 후보와 묶음 고르기(워커와, 캐시를 다시 쓸 때 main 이 같은 함수를 씀). b = 도착 목적지 id
+function cardLadder(all, extra, b) {
     // 원호 제약(작업 정의 arcs)이 있으면 그 모양이 아닌 후보는 카드가 될 수 없다(완화 단계에서도)
     // 목적지별 상한(작업 정의 maxByGoal, 예: C4 컵 받침의 툴 기울기 25° 이하): 보이는 값이 넘는 후보는 카드가 될 수 없다(완화 단계에서도)
-    const caps = Object.entries(spec.maxByGoal?.[b] || {});
+    const caps = Object.entries(TASK.maxByGoal?.[b] || {});
     const capOk = (c) => caps.every(([k, v]) => shownValue(METRIC_ALL.find((m) => m.key === k), c.values[k]) <= v);
     const natural = [...all.filter(isNatural), ...extra].filter(isArcRoute).filter(capOk).filter(isGoodApproach);
     // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 CARDS 장 묶음이 없는 구간만 단계적으로 완화한다:
@@ -880,7 +872,21 @@ if (!isMainThread) {
       if (sets.length && level === 'all') out = fewer || { cands, sets, level };
     }
     out ||= fewer || { cands: [], sets: [], level: 'none' };
-    parentPort.postMessage([key, { ...out, n_feasible: all.length, n_refined: extra.length }]);
+    return out;
+}
+if (!isMainThread) {
+  const { spec, metrics } = await loadTask(workerData.task);
+  useTask(spec, metrics);
+  const ends = endpoints();
+  parentPort.on('message', ([key, a, b]) => {
+    useMetricsFor(b);   // 이 구간의 카드 숫자로 이유·묶음 규칙을 잰다(연습은 작업 지표)
+    const measured = segment(ends[a], ends[b]);
+    const curved = measured.filter((c) => c.how.startsWith('bow-arc '));
+    const all = spec.id === 'C4' && curved.length >= CARDS ? curved : measured;
+    const extra = spec.id === 'C4' && curved.length >= CARDS ? [] : refine(ends[a], ends[b], all, key);
+    const out = cardLadder(all, extra, b);
+    // pool: 잰 후보 전체(--cache 로 저장하면 거르는 규칙·묶음 규칙만 바꿔 다시 고를 수 있음, main 의 cardLadder)
+    parentPort.postMessage([key, { ...out, n_feasible: all.length, n_refined: extra.length, pool: { all, extra } }]);
   });
 }
 
@@ -905,9 +911,9 @@ async function main() {
   if (demoKey && !jobs.some(([k]) => k === demoKey)) throw new Error(`demo ${demoKey} is not a segment`);
   if (spec.deliver !== undefined && !spec.goals.some((g) => g.id === spec.deliver)) throw new Error(`deliver ${spec.deliver} is not a goal`);
   // --cache 파일: 후보 재기 결과(가장 오래 걸림)를 저장해 두고, 같은 작업 정의(spec_hash)면 다시 쓴다. 묶음 고르기만 바꿔 볼 때
-  //   판 수(sets)는 후보 재기와 무관해 대조 값에서 뺀다
+  //   판 수(sets)와 카드 거르는 규칙(spatial, approachShape, arcs, maxByGoal: main 이 pool 에서 cardLadder 로 다시 고름)은 후보 재기와 무관해 대조 값에서 뺀다
   const allJobs = hasPractice ? [...jobs, ['practice', 'practice-from', 'practice-to']] : jobs, sh = await specHash(spec.id);
-  const measureKey = createHash('sha256').update(JSON.stringify({ ...spec, sets: undefined, spatial: undefined }) + VERSION).digest('hex');
+  const measureKey = createHash('sha256').update(JSON.stringify({ ...spec, sets: undefined, spatial: undefined, approachShape: undefined, arcs: undefined, maxByGoal: undefined }) + VERSION).digest('hex');
   let res = null;
   if (arg.cache) try { const c = JSON.parse(readFileSync(arg.cache, 'utf8')); if (c.key === measureKey) res = c.res; } catch { /* 없음 */ }
   if (!res) {
@@ -917,7 +923,7 @@ async function main() {
   const t1 = Date.now(), failed = [], pools = [];
   for (const [key, , to] of jobs) {
     useMetricsFor(to);
-    if (TASK.spatial && res[key].cands.length) res[key].sets = validSets(res[key].cands);   // 경로 차이 기준은 후보 재기와 따로(캐시를 다시 쓸 때도 지금 기준으로)
+    if (res[key].pool) { const { all, extra } = res[key].pool; res[key] = { ...cardLadder(all, extra, to), n_feasible: res[key].n_feasible, n_refined: res[key].n_refined }; }   // 거르는 규칙은 지금 작업 정의로 다시
     const { cands, sets } = res[key], x = cands.map(shown);
     if (!sets.length) { failed.push(`${key}: no valid set among ${cands.length} feasible candidates`); continue; }
     // 바라는 것을 벌점으로(preferRange 범위 8 > 서로 다른 이유를 맡지 못하는 카드 하나에 2 > 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다.
