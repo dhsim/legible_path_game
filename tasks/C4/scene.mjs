@@ -171,6 +171,11 @@ export default {
     { tag: 'center-high', bow: 0.055, lift: 0.23, tilt: 0.12 },
     { tag: 'right-low', bow: 0.10, lift: 0.16, tilt: 0.14 },
     { tag: 'right-high', bow: 0.15, lift: 0.25, tilt: 0.20 },
+    // 2026-11-21 owner 의견('너무 유사한 경로들만 있으면 별로'): 한 묶음에 왼쪽·오른쪽으로 크게 도는 길, 앞에서 높이 올랐다 낮게 들어오는 길, 곧은 길이
+    // 함께 들어갈 수 있게 크게 다른 원호를 더한다(옆 bow ±0.18~0.30m, 끝은 낮게 lift2). 툴은 거의 곧게(tilt 0): 컵 기울기 상한(maxByGoal)과 맞춤
+    ...[-0.30, -0.18, 0.18, 0.30].flatMap((bow) => [[0.05, 0.05], [0.12, 0.08], [0.24, 0.02]].map(([lift, lift2]) => ({ tag: `wide${bow > 0 ? '+' : ''}${bow} l${lift}`, bow, lift, lift2, tilt: 0 }))),
+    ...[[0.04, 0.04], [0.10, 0.06], [0.28, 0.0], [0.36, 0.02]].map(([lift, lift2]) => ({ tag: `direct l${lift}/${lift2}`, bow: 0, lift, lift2, tilt: 0 })),
+    ...[-0.12, 0.12].map((bow) => ({ tag: `high-early ${bow}`, bow, bow2: bow / 2, lift: 0.34, lift2: 0.0, tilt: 0 })),
   ],
   // 이름은 화면 이름표(src/scene.js label: 64px 캔버스에 'bold 34px sans-serif')에 들어가는 길이로 줄이고 소개 글에서 풀어 쓴다.
   // 측정(headless Chromium measureText, 2026-10-21): 약1·약2 50px, 컵·손 31px, 안경 62px, p1·p2 40px, cup 60px, gls 49px, hnd 62px (원래 이름 '안경집' 93px, 'pill 1' 77px 는 잘림)
@@ -195,6 +200,11 @@ export default {
   // 측정 2026-11-21: 경유점 툴 기울기를 20° 만 두면(planByGoal) 원호·이유·25° 를 지키는 카드가 3장(묶음 1개)뿐이라 세 가중치를 구할 수 없었다.
   // 경유점 기울기는 경로를 만드는 씨앗일 뿐(원호로 바꾸면 실제 기울기는 더 작아지기도 함)이라 격자는 그대로 두고 보이는 기울기로만 자른다
   maxByGoal: { WATER: { tilt_deg: 25 } },
+  // 카드 경로 차이(owner 의견 2026-11-21): 한 묶음의 두 경로는 한 점에서 20cm 이상, 위·옆 그림 중 한쪽에서 평균 8cm 이상 떨어짐(scripts/make_paths.mjs visualGap)
+  spatial: { max_cm: 20, view_cm: 8 },
+  // 끝 부분(owner 의견 2026-11-21): 목적지 위로 높이 올랐다가 거의 수직으로 떨어지지 않게. 옮기는 길 마지막 35% 는 끝점보다 10cm 넘게 높지 않고,
+  // 지나쳤다 돌아오지 않으며, 마지막 15% 의 내려오는 각도는 수평에서 45° 이하(scripts/make_paths.mjs approachShape)
+  approachShape: { tail: 0.35, rise_m: 0.10, descent_deg: 45 },
   metricsByGoal: {
     MED: ['time_s', 'motion_cm', 'C4_object_clearance_cm'],
     WATER: ['time_s', 'tilt_deg', 'C4_cup_acc'],

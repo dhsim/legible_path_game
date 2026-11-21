@@ -287,6 +287,21 @@ function naturalness(dense, tip, i0, i1) {
 // 원호 모양(작업 정의 arcs = { max, kink_deg }, C4 owner 제약 2026-11-21): 옮기는 부분의 툴 끝 경로가 접선이 이어지는(꺾임 없는) 원호 1~max 개.
 // 툴 끝을 길이로 같은 간격 N 점으로 다시 뽑아 이웃 방향 사이 각(꺾임)과, 주된 회전면에 대한 회전 방향이 바뀌는 횟수(변곡 = 원호 수 − 1)를 잰다.
 // 같은 방향으로 ARC_MIN(10°) 넘게 돌지 않는 작은 흔들림은 원호로 세지 않는다
+function tipSamples(c, N) {   // 옮기는 부분의 툴 끝을 길이로 같은 간격 N+1 점으로
+  const i0 = Math.max(0, c.common[0]), i1 = Math.min(c.q.length - 1, c.common[1]), pts = [];
+  for (let k = i0 + 1; k <= i1; k++) {
+    const a = c.q[k - 1], b = c.q[k], n = Math.max(1, Math.ceil(Math.max(...a.map((v, j) => Math.abs(v - b[j]))) / 0.01));
+    for (let i = k === i0 + 1 ? 0 : 1; i <= n; i++) pts.push(tipAxis(lerpQ(a, b, i / n)).tip);
+  }
+  if (pts.length < 2) return [pts[0] || tipAxis(c.q[i0]).tip, pts[0] || tipAxis(c.q[i0]).tip];
+  const L = [0];
+  for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + norm(sub(pts[i], pts[i - 1])));
+  const total = L[L.length - 1] || 1;
+  return Array.from({ length: N + 1 }, (_, k) => {
+    const s = (total * k) / N, i = Math.max(1, L.findIndex((x) => x >= s - 1e-12));
+    return add(pts[i - 1], mul(sub(pts[i], pts[i - 1]), (s - L[i - 1]) / (L[i] - L[i - 1] || 1)));
+  });
+}
 const ARC_N = 48, ARC_EPS = 0.5 * deg, ARC_MIN = 10 * deg;
 function arcShape(c) {
   const i0 = Math.max(0, c.common[0]), i1 = Math.min(c.q.length - 1, c.common[1]), pts = [];
@@ -314,6 +329,18 @@ function arcShape(c) {
   for (const r of big) if (r.sg !== last) { arcs++; last = r.sg; }
   return { kink_deg: round(Math.max(0, ...ang) / deg, 1), arcs: Math.max(arcs, 0), turn_deg: round(ang.reduce((s, x) => s + x, 0) / deg, 0) };
 }
+// 끝 부분 모양(작업 정의 approachShape = { tail, rise_m, descent_deg }, owner 의견 2026-11-21: 목적지 위로 높이 올라갔다가 거의 수직으로 떨어지는 길은 부자연스러움):
+// 옮기는 부분의 마지막 tail(길이 비율) 동안 툴 끝이 끝점보다 rise_m 넘게 높지 않고, 끝점까지의 수평 거리가 (1cm 넘게) 다시 늘지 않으며(지나쳤다 돌아오기 없음),
+// 마지막 15% 의 내려오는 각도가 수평에서 descent_deg 이하
+function approachShape(c) {
+  const P = tipSamples(c, 40), E = P[P.length - 1], n = P.length - 1, k0 = Math.floor(n * (1 - (TASK.approachShape?.tail ?? 0.35)));
+  const h = (p) => Math.hypot(p[0] - E[0], p[1] - E[1]);
+  let rise = 0, back = 0, minH = Infinity;
+  for (let i = k0; i <= n; i++) { rise = Math.max(rise, P[i][2] - E[2]); if (h(P[i]) > minH) back = Math.max(back, h(P[i]) - minH); minH = Math.min(minH, h(P[i])); }
+  const A = P[Math.floor(n * 0.85)], dz = A[2] - E[2], dh = h(A);
+  return { rise_m: round(rise, 3), back_m: round(back, 3), descent_deg: round(Math.atan2(Math.max(dz, 0), dh) / deg, 1) };
+}
+const isGoodApproach = (c) => { const a = TASK.approachShape; if (!a) return true; const r = approachShape(c); return r.rise_m <= a.rise_m && r.back_m <= 0.01 && r.descent_deg <= a.descent_deg; };
 const isArcRoute = (c) => { const a = TASK.arcs; if (!a) return true; const r = arcShape(c); return r.kink_deg <= a.kink_deg && r.arcs <= a.max; };
 
 // ---------- 후보 하나 재기 ----------
@@ -381,8 +408,9 @@ function transfers(A, B) {
     const chord = sub(B.outPos, A.outPos);
     const xy = Math.hypot(chord[0], chord[1]) || 1;
     const side = [-chord[1] / xy, chord[0] / xy, 0];
+    // bow2·lift2(선택): 뒤쪽 제어점의 옆·위 거리(없으면 bow·lift). lift2 를 작게 두면 앞에서 높이 올랐다가 목적지 쪽으로 낮게 들어옴
     const c1 = add(add(A.outPos, mul(chord, 1 / 3)), add(mul(side, arc.bow), [0, 0, arc.lift]));
-    const c2 = add(add(A.outPos, mul(chord, 2 / 3)), add(mul(side, arc.bow), [0, 0, arc.lift]));
+    const c2 = add(add(A.outPos, mul(chord, 2 / 3)), add(mul(side, arc.bow2 ?? arc.bow), [0, 0, arc.lift2 ?? arc.lift]));
     const cubic = (a, b, c, d, t) => {
       const u = 1 - t;
       return a.map((_, i) => u ** 3 * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t ** 3 * d[i]);
@@ -502,10 +530,25 @@ function* cliques(ok, k, from = 0, acc = []) {   // 서로 모두 ok 인 k 개 �
   for (let i = from; i < ok.length; i++) if (acc.every((j) => ok[j][i])) yield* cliques(ok, k, i + 1, [...acc, i]);
 }
 // 규칙을 지키는 묶음(후보 번호 목록). CARDS 장 묶음이 있으면 그것만, 없으면 한 장씩 줄여 MIN_CARDS 장까지
+// 카드 그림(위에서 본 x-y, 옆에서 본 x-z)에서 두 경로가 얼마나 달라 보이는지: 길이 비율로 맞춘 20점끼리
+//   max_cm  = 3차원 거리의 최댓값(한 점), top_cm / side_cm = 그 그림 평면에서 잰 거리의 평균(경로 전체가 떨어진 정도)
+function visualGap(ca, cb) {
+  const d = (f) => ca.map((p, k) => f(p, cb[k]));
+  const top = d((p, q) => Math.hypot(p[0] - q[0], p[1] - q[1])), side = d((p, q) => Math.hypot(p[0] - q[0], p[2] - q[2]));
+  const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length;
+  return { max_cm: 100 * Math.max(...d((p, q) => norm(sub(p, q)))), top_cm: 100 * mean(top), side_cm: 100 * mean(side) };
+}
+// 작업 정의 spatial = { max_cm, view_cm }: 한 묶음의 두 경로는 한 점에서 max_cm 이상, 그리고 위·옆 그림 중 한쪽에서 평균 view_cm 이상 떨어져야 함
+// (owner 의견 2026-11-21 '너무 유사한 경로들만 있으면 별로'). 없으면 원래 규칙(minApart)
+const apartOk = (a, b, ca, cb) => {
+  if (!TASK.spatial) return Math.max(...ca.map((p, k) => norm(sub(p, cb[k])))) >= minApart(a);
+  const g = visualGap(ca, cb);
+  return g.max_cm >= TASK.spatial.max_cm && Math.max(g.top_cm, g.side_cm) >= TASK.spatial.view_cm;
+};
 function validSets(cands) {
   const x = cands.map(shown), cv = cands.map(tipCurve);
   const ok = x.map((a, i) => x.map((b, j) => i !== j && !beats(a, b) && !beats(b, a) && a.some((v, m) => v !== b[m]) &&
-    Math.max(...cv[i].map((p, k) => norm(sub(p, cv[j][k])))) >= minApart(cands[i])));   // 길이 비율로 맞춘 점끼리 가장 크게 벌어진 거리
+    apartOk(cands[i], cands[j], cv[i], cv[j])));   // 길이 비율로 맞춘 점끼리 벌어진 거리
   for (let k = CARDS; k >= MIN_CARDS; k--) {
     let sets = [...cliques(ok, k)];
     if (k === 3) sets = sets.filter((s) => fairRanks(s.map((i) => x[i])));
@@ -513,7 +556,7 @@ function validSets(cands) {
     // C4 has very short tabletop transfers. Keep collision, non-dominance and
     // one-winner-per-metric constraints, but do not drop a card solely because
     // two smooth arcs remain less than the global 6 cm visual-separation rule.
-    if (k === 3 && TASK.id === 'C4') {
+    if (k === 3 && TASK.id === 'C4' && !TASK.spatial) {   // spatial 이 있으면 경로 차이 규칙을 풀지 않음
       const loose = x.map((a, i) => x.map((b, j) => i !== j && !beats(a, b) && !beats(b, a) && a.some((v, m) => v !== b[m])));
       const smoothSets = [...cliques(loose, k)].filter((s) => fairRanks(s.map((i) => x[i])));
       if (smoothSets.length) return smoothSets;
@@ -775,7 +818,7 @@ function refine(A, B, seeds, key) {
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
 export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, minApart, distinctReasons, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE, closestOnPart };
 // 작업 전용 경로 스크립트가 같은 묶음 규칙·D 최적 설계·식별 판정을 쓸 수 있게
-export { validSets, design, summary, identifiability, shown, setsOf, useMetricsFor, CARDS, MAX_COND, arcShape, isArcRoute, info };
+export { validSets, design, summary, identifiability, shown, setsOf, useMetricsFor, CARDS, MAX_COND, arcShape, isArcRoute, info, visualGap, approachShape, tipSamples };
 
 // 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
 export async function specHash(id) {
@@ -825,10 +868,10 @@ if (!isMainThread) {
     // 목적지별 상한(작업 정의 maxByGoal, 예: C4 컵 받침의 툴 기울기 25° 이하): 보이는 값이 넘는 후보는 카드가 될 수 없다(완화 단계에서도)
     const caps = Object.entries(spec.maxByGoal?.[b] || {});
     const capOk = (c) => caps.every(([k, v]) => shownValue(METRIC_ALL.find((m) => m.key === k), c.values[k]) <= v);
-    const natural = [...all.filter(isNatural), ...extra].filter(isArcRoute).filter(capOk);
+    const natural = [...all.filter(isNatural), ...extra].filter(isArcRoute).filter(capOk).filter(isGoodApproach);
     // 자연스럽고 이유가 있는 후보만 카드가 될 수 있다. 그런 CARDS 장 묶음이 없는 구간만 단계적으로 완화한다:
     // 이유 있는 CARDS 장 → 자연스러운 CARDS 장 → 이유 있는 더 적은 장 → 자연스러운 더 적은 장 → 전체 후보. 완화한 구간은 요약에 남김
-    const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].filter(isArcRoute).filter(capOk).map((c) => ({ ...c, reason: [] }))]];
+    const ladder = [['reason', () => withReasons(natural)], ['natural', () => natural.map((c) => ({ ...c, reason: [] }))], ['all', () => [...all, ...extra].filter(isArcRoute).filter(capOk).filter(isGoodApproach).map((c) => ({ ...c, reason: [] }))]];
     let out = null, fewer = null;
     for (const [level, make] of ladder) {
       const cands = make(), sets = validSets(cands);
@@ -864,7 +907,7 @@ async function main() {
   // --cache 파일: 후보 재기 결과(가장 오래 걸림)를 저장해 두고, 같은 작업 정의(spec_hash)면 다시 쓴다. 묶음 고르기만 바꿔 볼 때
   //   판 수(sets)는 후보 재기와 무관해 대조 값에서 뺀다
   const allJobs = hasPractice ? [...jobs, ['practice', 'practice-from', 'practice-to']] : jobs, sh = await specHash(spec.id);
-  const measureKey = createHash('sha256').update(JSON.stringify({ ...spec, sets: undefined }) + VERSION).digest('hex');
+  const measureKey = createHash('sha256').update(JSON.stringify({ ...spec, sets: undefined, spatial: undefined }) + VERSION).digest('hex');
   let res = null;
   if (arg.cache) try { const c = JSON.parse(readFileSync(arg.cache, 'utf8')); if (c.key === measureKey) res = c.res; } catch { /* 없음 */ }
   if (!res) {
@@ -874,6 +917,7 @@ async function main() {
   const t1 = Date.now(), failed = [], pools = [];
   for (const [key, , to] of jobs) {
     useMetricsFor(to);
+    if (TASK.spatial && res[key].cands.length) res[key].sets = validSets(res[key].cands);   // 경로 차이 기준은 후보 재기와 따로(캐시를 다시 쓸 때도 지금 기준으로)
     const { cands, sets } = res[key], x = cands.map(shown);
     if (!sets.length) { failed.push(`${key}: no valid set among ${cands.length} feasible candidates`); continue; }
     // 바라는 것을 벌점으로(preferRange 범위 8 > 서로 다른 이유를 맡지 못하는 카드 하나에 2 > 동점 1): 벌점이 낮은 묶음부터 SETS 개 이상이 되는 데까지만 남긴다.
