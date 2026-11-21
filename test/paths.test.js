@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { CARDS, MIN_CARDS, PRACTICE_TASK, STUDY_TASKS } from '../lib/config.js';
-import { toolTip, LIMITS } from '../lib/robot.js';
+import { toolTip, LIMITS, linkFrames } from '../lib/robot.js';
 import { beats } from '../lib/metrics.js';
 import { tipCurve, minApart, useTask, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE } from '../scripts/make_paths.mjs';
 import { loadTask } from '../tasks/index.mjs';
@@ -57,7 +57,13 @@ for (const d of tasks) {
     for (const [key, c] of allCards) {
       const [a, b] = endsOf(key);
       assert.deepEqual(c.q[0], a, `${c.id} start`);
-      assert.deepEqual(c.q[c.q.length - 1], b, `${c.id} end`);
+      // 끝: 관절값이 같거나, 손목 관절만 한 바퀴(2π) 다른 같은 툴 자세(C1: 손목을 안·밖으로 돌려 같은 칼 자세로 도착하는 길, scripts/build_c1_sets.mjs)
+      const e = c.q[c.q.length - 1], same = e.every((v, i) => v === b[i]);
+      if (!same) {
+        assert.ok(e.every((v, i) => Math.abs(Math.atan2(Math.sin(v - b[i]), Math.cos(v - b[i]))) < 2e-3), `${c.id} end joints (mod 2π)`);
+        const F = linkFrames(e)[6], G = linkFrames(b)[6];
+        assert.ok(F.every((v, i) => Math.abs(v - G[i]) < 2e-3), `${c.id} end pose`);
+      }
     }
     for (const g of d.goals) assert.ok(toolTip(g.q, d.tool.tcp).every((v, i) => Math.abs(v - g.pos[i]) < 0.001), g.id);
   });
@@ -104,7 +110,8 @@ for (const d of tasks) {
   });
 
   test(`${w} 전체 구간(공통 구간 포함)에서도 장애물과 1cm 이상 떨어지고, 옮기는 동안 값은 그 이상`, () => {
-    for (const [, c] of allCards) assert.ok(c.clearance_all_cm >= 1 && (c.clearance_cm === undefined || c.clearance_cm >= c.clearance_all_cm), c.id);
+    const noObstacles = !d.obstacles.rods.length && !d.obstacles.boxes.length;   // 장애물이 없으면 거리는 무한대(JSON null): C1
+    for (const [, c] of allCards) assert.ok((noObstacles && c.clearance_all_cm === null) || (c.clearance_all_cm >= 1 && (c.clearance_cm === undefined || c.clearance_cm >= c.clearance_all_cm)), c.id);
   });
 }
 

@@ -28,7 +28,7 @@ usage: python -I scripts/analyze.py data/export/submissions.csv [--sessions data
 import argparse, csv, json, pathlib, sys
 from collections import Counter
 import numpy as np
-from scipy.stats import norm
+from scipy.stats import norm, binomtest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # python -I 는 스크립트 폴더를 경로에 넣지 않는다
 from power_sim import fit, holm   # 조건부 로짓(사람 단위 robust 표준오차)과 Holm 보정을 그대로 쓴다
@@ -92,6 +92,9 @@ def identifiable(entries, keys, sign, sd):
     return True, ''
 
 
+SAFE_ROLE, DIRECT_ROLE = 'lateral-horizontal', 'direct-fast'
+
+
 def make_unit(uid, tid, d, h, goals, metrics):
     keys = [m['key'] for m in metrics]
     entries = [e for k, e in d['segments'].items() if goals is None or k.split('>')[1] in goals]
@@ -102,8 +105,12 @@ def make_unit(uid, tid, d, h, goals, metrics):
     ok, why = identifiable(entries, keys, sign, sd)
     gname = lambda lang: ', '.join(g['name'][lang] for g in d['goals'] if g['id'] in goals)
     name = {lang: f"{d['name'][lang]} · {gname(lang)}" if goals else d['name'][lang] for lang in ('ko', 'en')}   # 한국어(보고서)·영어(그림)
+    # 이진 선택 설계(C1, 2026-11-21 owner 결정 유지): 구간마다 '곧은 길(direct-fast)' 대 '안전하게 돌아 건네는 길(lateral-horizontal)' 두 장.
+    # 숫자 가중치를 따로 구하는 설계가 아니므로(식별 불가가 정상) 안전한 길을 고른 비율을 목적지마다 본다(binary_choice)
+    roles = {c.get('design_role') for e in entries for c in e['cards']}
+    binary = bool(entries) and roles == {SAFE_ROLE, DIRECT_ROLE} and all(len(st) == 2 for e in entries for st in e['sets'])
     return dict(uid=uid, task=tid, goals=goals, data=d, hash=h, keys=keys, metrics=metrics, sd=sd, sign=sign, name=name,
-                n_sets=sum(len(e['sets']) for e in entries), identifiable=ok, why=why)
+                n_sets=sum(len(e['sets']) for e in entries), identifiable=ok, why=why, binary=binary)
 
 
 def load_tasks(index=None):
@@ -270,6 +277,29 @@ def card_shares(rows):
     return {k: dict(v.most_common()) for k, v in out.items()}
 
 
+def binary_choice(rows, tk):
+    """이진 선택 설계 단위(C1): 안전한 길(바깥으로 돌아 수평으로 건넴)을 고른 비율. 목적지마다와 전체, Wilson 95% 구간, 0.5 대비 정확 이항검정(양쪽).
+    사람마다 C1 선택은 1번(목적지 하나)이라 선택 = 사람이고, 전체 비율은 목적지를 합친 값."""
+    if not tk.get('binary'):
+        return None
+    d = tk['data']
+
+    def stat(rs):
+        n = len(rs)
+        if not n:
+            return dict(n=0, k=0, share=None, ci95=None, p=None)
+        k = 0
+        for r in rs:
+            e = d['segments'][f"{r['seg']['from']}>{r['seg']['to']}"]
+            k += next(c for c in e['cards'] if c['id'] == r['seg']['chosen']).get('design_role') == SAFE_ROLE
+        ph, zz = k / n, 1.959963984540054
+        c, h = (ph + zz * zz / (2 * n)) / (1 + zz * zz / n), zz * np.sqrt(ph * (1 - ph) / n + zz * zz / (4 * n * n)) / (1 + zz * zz / n)
+        return dict(n=n, k=int(k), share=ph, ci95=[c - h, c + h], p=float(binomtest(int(k), n, 0.5).pvalue))
+    goals = [g['id'] for g in d['goals']]
+    per = {g: dict(name=next(x['name'] for x in d['goals'] if x['id'] == g), **stat([r for r in rows if r['seg']['to'] == g])) for g in goals}
+    return dict(safe_role=SAFE_ROLE, direct_role=DIRECT_ROLE, all=stat(rows), per_goal=per)
+
+
 def best_rate(rows, tk):
     """지표마다 카드 사이 차이가 minDiff 이상인 구간만 세고, 그중 그 지표가 가장 좋은 카드(같은 값 포함)를 고른 비율(lib/scoring.js 와 같은 기준)."""
     out = []
@@ -349,7 +379,7 @@ def analyze(docs, T, version, sessions=None):
         tk, tr = T[uid], [r for r in rows if r['unit'] == uid]
         out = dict(task=tk['task'], goals=tk['goals'], name=tk['name'], identifiable=tk['identifiable'], why_not=tk['why'], n_sets=tk['n_sets'],
                    n_people=len({r['pid'] for r in tr}), n_choices=len(tr), rq1=rq1(tr, tk), position=with_position(tr, tk),
-                   rq1_without_flagged=rq1([r for r in tr if r['pid'] in clean], tk), rq2=rq2(tr, tk, docs), best=best_rate(tr, tk), shares=card_shares(tr),
+                   rq1_without_flagged=rq1([r for r in tr if r['pid'] in clean], tk), rq2=rq2(tr, tk, docs), best=best_rate(tr, tk), shares=card_shares(tr), binary=binary_choice(tr, tk),
                    rq3={g: {v: best_rate([r for r in tr if f(docs[r['pid']]) == v], tk) for v in sorted({f(docs[r['pid']]) for r in tr})} for g, f in groups.items()})
         rq2_p += [x for x in out['rq2'] if x['p'] is not None]
         res['tasks'][uid] = out
@@ -371,7 +401,14 @@ def report(res, T):
     L += [f"- 검토 표시: {res['flags']}", f"- 데이터 판이 달라 뺀 작업 수: {res['data_hash_mismatch'] or 0}", '', '## RQ1 숫자별 가중치(표준화, 사람 단위 표준오차, 분석 단위마다 Holm)']
     for uid, t in res['tasks'].items():
         L.append(f"### {t['name']['ko']} / {t['name']['en']} ({uid}): {t['n_people']}명, 선택 {t['n_choices']}번, 카드 묶음 {t['n_sets']}개")
-        if not t['identifiable']:
+        if t.get('binary'):
+            b = t['binary']
+            fmt = lambda x: f"{x['k']}/{x['n']} = {x['share']:.2f} [{x['ci95'][0]:.2f}, {x['ci95'][1]:.2f}], 0.5 대비 p={x['p']:.3g}" if x['n'] else '선택 없음'
+            L.append('- 이진 선택 설계(곧은 길 대 안전하게 돌아 건네는 길): 숫자별 가중치 대신 안전한 길을 고른 비율(Wilson 95%, 정확 이항검정)')
+            L.append(f"  - 전체: {fmt(b['all'])}")
+            for g, x in b['per_goal'].items():
+                L.append(f"  - {x['name']['ko']} ({g}): {fmt(x)}")
+        elif not t['identifiable']:
             L.append(f"- 조건부 로짓 식별 불가: {t['why_not']}. 아래 기술 통계만 해석")
         elif t['rq1'] is None:
             L.append('- 추정 불가(사람 수 부족 또는 완전 분리)')
@@ -443,8 +480,9 @@ def selftest():
     assert {'C1', 'C4:MED', 'C4:WATER'} <= set(T), sorted(T)
     assert T['C4:MED']['keys'] == ['time_s', 'motion_cm', 'C4_object_clearance_cm'] and T['C4:WATER']['keys'] == ['time_s', 'tilt_deg', 'C4_cup_acc']
     # 2026-11-21 카드 묶음 재설계(scripts/make_paths.mjs 분석 단위별 D 최적, C1 은 scripts/build_c1_sets.mjs): 세 단위 모두 세 가중치를 따로 구할 수 있어야 함
-    for u in ('C1', 'C4:MED', 'C4:WATER'):
+    for u in ('C4:MED', 'C4:WATER'):
         assert T[u]['identifiable'], (u, T[u]['why'])
+    assert T['C1']['binary'] and not T['C1']['identifiable'], 'C1 keeps the two-card design: binary choice analysis, no per-metric weights'
 
     def legs(d, order):
         ind, dl = is_independent(d), d.get('deliver')
@@ -483,7 +521,10 @@ def selftest():
     assert [n for _, n in res['flow']] == [152, 151, 151, 151, 150], res['flow']
     assert set(res['tasks']) == {'C1', 'C4:MED', 'C4:WATER'}, set(res['tasks'])
     assert all(res['tasks'][u]['n_choices'] == 150 for u in res['tasks']), {u: t['n_choices'] for u, t in res['tasks'].items()}
-    assert all(res['tasks'][u]['rq1'] is not None for u in res['tasks']) and any(b['n'] for b in res['tasks']['C4:WATER']['best'])
+    assert all(res['tasks'][u]['rq1'] is not None for u in ('C4:MED', 'C4:WATER')) and any(b['n'] for b in res['tasks']['C4:WATER']['best'])
+    bc = res['tasks']['C1']['binary']
+    assert res['tasks']['C1']['rq1'] is None and bc['all']['n'] == 150 and sum(x['n'] for x in bc['per_goal'].values()) == 150, bc
+    assert all(0 <= x['ci95'][0] <= x['share'] <= x['ci95'][1] <= 1 for x in [bc['all'], *bc['per_goal'].values()] if x['n'])
     assert res['order']['C4'] is None and res['order']['C1']['n'] == 150, res['order']
     assert res['tasks']['C1']['rq2'][0]['n_said'] == 75 and len(res['robot_trust']) == 6
     md = report(res, T)
@@ -496,10 +537,11 @@ def selftest():
     # (1b) 지금 카드 묶음으로 알려진 가중치를 다시 찾는지(단위마다 사람 1200명 = 선택 1200개, 묶음은 사람마다 무작위 한 판)
     true = {uid: np.array([0.8, 0.4, 0.0]) for uid in T}
     res = analyze([fake(2000 + i, T, ['C1', 'C4'] if i % 2 else ['C4', 'C1'], true, V) for i in range(1200)], T, V)
-    for u in ('C1', 'C4:MED', 'C4:WATER'):
+    for u in ('C4:MED', 'C4:WATER'):
         for m, b in zip(res['tasks'][u]['rq1'], true[u]):
             assert abs(m['beta_sd'] - b) < 3.5 * m['se'], (u, m['key'], m['beta_sd'], b, m['se'])
-    recovered = {u: [round(float(m['beta_sd']), 2) for m in res['tasks'][u]['rq1']] for u in ('C1', 'C4:MED', 'C4:WATER')}
+    recovered = {u: [round(float(m['beta_sd']), 2) for m in res['tasks'][u]['rq1']] for u in ('C4:MED', 'C4:WATER')}
+    c1_safe = round(res['tasks']['C1']['binary']['all']['share'], 2)
 
     # (2) 가상 작업: 목적지 3곳(출발점에서 따로), 구간마다 카드 12장에서 3장씩 6묶음, 숫자 3개. 알려진 가중치를 다시 찾는지
     meta = T['shelf']['metrics'] if 'shelf' in T else T['C4:MED']['metrics']
@@ -520,7 +562,7 @@ def selftest():
     report(res, TS)
     print('selftest ok:', {'units': sorted(set(T)), 'C4:WATER identifiable': T['C4:WATER']['identifiable'],
                            'C1 identifiable': T['C1']['identifiable'], 'C4:MED identifiable': T['C4:MED']['identifiable'],
-                           'real-card beta (true 0.8, 0.4, 0)': recovered,
+                           'real-card beta (true 0.8, 0.4, 0)': recovered, 'C1 safe-route share': c1_safe,
                            'SYN beta': [round(float(m['beta_sd']), 2) for m in res['tasks']['SYN']['rq1']]})
 
 

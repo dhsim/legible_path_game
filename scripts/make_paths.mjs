@@ -450,13 +450,13 @@ const fairRanks = (xs) => {
   return new Set(winners).size === 3;
 };
 function minApart(c) {   // 이 카드의 구간에서 카드끼리 벌어져야 하는 거리(m)
-  const a = tipAxis(c.q[c.common[0]], true).tip, b = tipAxis(c.q[c.common[1]], true).tip;
+  const a = tipAxis(c.q[c.common[0]]).tip, b = tipAxis(c.q[c.common[1]]).tip;
   return Math.min(MIN_SPATIAL, Math.max(MIN_SPATIAL_SHORT, SPATIAL_FRAC * norm(sub(a, b))));
 }
-function tipCurve(c) {   // 툴 경로를 같은 간격 20점으로. 지표가 재는 끝(tool.metric_tip, C1 칼끝)이 따로 있으면 그 점의 경로(2026-11-21: 칼을 돌리는 방향·때가 다른 길이 화면에서 다르게 보이는 것을 반영). 없으면 툴 끝 그대로
+function tipCurve(c) {   // 툴 경로를 같은 간격 20점으로
   const pts = [];
-  for (let k = 1; k < c.q.length; k++) for (let i = 0; i < 10; i++) pts.push(tipAxis(lerpQ(c.q[k - 1], c.q[k], i / 10), true).tip);
-  pts.push(tipAxis(c.q[c.q.length - 1], true).tip);
+  for (let k = 1; k < c.q.length; k++) for (let i = 0; i < 10; i++) pts.push(tipAxis(lerpQ(c.q[k - 1], c.q[k], i / 10)).tip);
+  pts.push(tipAxis(c.q[c.q.length - 1]).tip);
   const L = [0];
   for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + norm(sub(pts[i], pts[i - 1])));
   return Array.from({ length: 20 }, (_, k) => {
@@ -739,7 +739,7 @@ function refine(A, B, seeds, key) {
 
 // 시험용으로 계산 함수를 내보낸다(node scripts/make_paths.mjs 로 직접 실행할 때만 아래 main 이 돈다)
 export { timing, reduce, check, ik, endpoint, segment, measure, tipCurve, minApart, distinctReasons, naturalness, isNatural, withReasons, refine, MIN_SPATIAL, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE, closestOnPart };
-// 작업 전용 경로 만들기(scripts/build_c1_sets.mjs)가 같은 묶음 규칙·D 최적 설계·식별 판정을 쓰도록
+// 작업 전용 경로 스크립트가 같은 묶음 규칙·D 최적 설계·식별 판정을 쓸 수 있게
 export { validSets, design, summary, identifiability, shown, setsOf, useMetricsFor, CARDS, MAX_COND };
 
 // 데이터 파일이 지금 작업 정의로 만든 것인지 대조하는 값(작업 정의 JSON + 작업 지표 파일 원문). test/tasks.test.js 가 다시 계산해 맞춰 본다
