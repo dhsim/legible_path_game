@@ -259,8 +259,10 @@ const MIN_CHORD = 0.15;   // m
 // 자연스러운 길의 기준(이 값을 넘으면 후보에서 뺀다). 안전 기준이 아니라 '보는 사람이 이상하다고 느끼지 않을' 경로의 시작값으로,
 // 구간마다 남는 후보 수와 영상 검토로 정했다. 작업마다 들어 올림 한도는 plan.rise_max 로 바꿀 수 있다
 const NATURAL = { detour: 1.8, joint: 1.8, back: 0.8, rise: 0.30 };
-const isNatural = (c) => c.nat.detour <= NATURAL.detour && c.nat.joint <= NATURAL.joint && c.nat.back <= NATURAL.back &&
-  c.nat.rise <= (TASK.plan?.rise_max ?? NATURAL.rise) && c.nat.flip === 0;
+// 작업 정의 naturalByGoal = { 목적지 id: { back 등 } }: 그 목적지 구간만 기준을 바꿈(C4 약 접시: 높은 원호 길을 하나 더 쓰려고 관절 되돌기만 완화)
+const naturalFor = () => ({ ...NATURAL, ...TASK.naturalByGoal?.[CUR_GOAL] });
+const isNatural = (c) => { const N = naturalFor(); return c.nat.detour <= N.detour && c.nat.joint <= N.joint && c.nat.back <= N.back &&
+  c.nat.rise <= (TASK.naturalByGoal?.[CUR_GOAL]?.rise ?? TASK.plan?.rise_max ?? NATURAL.rise) && c.nat.flip === 0; };
 // 카드의 이유: 자연스러운 후보 중 지표마다 가장 좋은 값에 가까운 것(그 구간 후보들의 가장 좋은 값과 나쁜 값 차이의 REASON_FRAC, 최소 표시 단위 이내).
 // 값의 비율로 정하면 차이가 작은 지표(C1 칼끝 거리 1~3cm)에서 거의 모든 후보가 그 이유를 가져 이유가 구별되지 않았음(측정 2026-11-07, 102장 중 68장).
 // 이유가 하나도 없는 후보는 카드로 쓰지 않는다(참가자가 '왜 이 길?'에 답할 수 없음)
@@ -339,9 +341,14 @@ function approachShape(c) {
   let rise = 0, back = 0, minH = Infinity;
   for (let i = k0; i <= n; i++) { rise = Math.max(rise, P[i][2] - E[2]); if (h(P[i]) > minH) back = Math.max(back, h(P[i]) - minH); minH = Math.min(minH, h(P[i])); }
   const A = P[Math.floor(n * 0.85)], dz = A[2] - E[2], dh = h(A);
-  return { rise_m: round(rise, 3), back_m: round(back, 3), descent_deg: round(Math.atan2(Math.max(dz, 0), dh) / deg, 1) };
+  // side_deg: 같은 두 점을 옆 그림(x-z)에 비춘 내려오는 각도. 목적지로 y 방향으로 들어오면 3차원 각도는 완만해도 옆 그림에서는 수직으로 떨어지는 것처럼 보임
+  return { rise_m: round(rise, 3), back_m: round(back, 3), descent_deg: round(Math.atan2(Math.max(dz, 0), dh) / deg, 1), side_deg: round(Math.atan2(Math.max(dz, 0), Math.abs(A[0] - E[0])) / deg, 1) };
 }
-const isGoodApproach = (c) => { const a = TASK.approachShape; if (!a) return true; const r = approachShape(c); return r.rise_m <= a.rise_m && r.back_m <= 0.01 && r.descent_deg <= a.descent_deg; };
+const isGoodApproach = (c) => {
+  if (!TASK.approachShape) return true;
+  const a = { ...TASK.approachShape, ...TASK.approachShape.byGoal?.[CUR_GOAL] }, r = approachShape(c);   // byGoal: 목적지마다 더하는 기준(예: side_deg)
+  return r.rise_m <= a.rise_m && r.back_m <= 0.01 && r.descent_deg <= a.descent_deg && (a.side_deg === undefined || r.side_deg <= a.side_deg);
+};
 const isArcRoute = (c) => { const a = TASK.arcs; if (!a) return true; const r = arcShape(c); return r.kink_deg <= a.kink_deg && r.arcs <= a.max; };
 
 // ---------- 후보 하나 재기 ----------
@@ -1009,7 +1016,7 @@ async function main() {
     search: `coordinate ascent over segment versions until no improvement (${passes} passes)`,
     hard: `per set: no displayed dominance, no identical triple, tool-tip curves >= ${MIN_SPATIAL * 100} cm apart (short moves: ${SPATIAL_FRAC} x chord, at least ${MIN_SPATIAL_SHORT * 100} cm); ${CARDS} cards whenever a valid ${CARDS}-card set exists`,
     preferred: `per segment, used when >= ${setsOf()} such sets exist (in this order): ${METRIC_LIST.filter((m) => m.preferRange).map((m) => `${m.key} range >= ${m.preferRange}`).join(', ') || '(no range rule)'}, no displayed ties`,
-    natural: `detour <= ${NATURAL.detour}, joint <= ${NATURAL.joint}, back <= ${NATURAL.back} rad, rise <= ${TASK.plan?.rise_max ?? NATURAL.rise} m, no flip; card reason: within ${REASON_FRAC} x (worst - best) (at least one display unit) of the best natural value on a shown metric; sets prefer cards with distinct reasons`,
+    natural: `detour <= ${NATURAL.detour}, joint <= ${NATURAL.joint}, back <= ${NATURAL.back} rad, rise <= ${TASK.plan?.rise_max ?? NATURAL.rise} m, no flip${TASK.naturalByGoal ? ` (per goal ${JSON.stringify(TASK.naturalByGoal)})` : ""}; card reason: within ${REASON_FRAC} x (worst - best) (at least one display unit) of the best natural value on a shown metric; sets prefer cards with distinct reasons`,
     feasible_candidates: stat((r) => r.n_feasible), refined_candidates: stat((r) => r.n_refined), card_pool: stat((r) => r.cands.length),
     relaxed: Object.fromEntries(['natural', 'reason-fewer', 'natural-fewer', 'all', 'none'].map((l) => [l, jobs.filter(([k]) => res[k].level === l).map(([k]) => k)])),
     segments_with_2_sets: Object.values(segments).filter((s) => s.sets.length === 2).length,

@@ -38,6 +38,9 @@
 //   approachShape    (선택) { tail, rise_m, descent_deg }: 옮기는 길 마지막 tail 비율에서 툴 끝이 끝점보다 rise_m 넘게 높지 않고, 지나쳤다 돌아오지 않으며,
 //                    마지막 15% 의 내려오는 각도가 descent_deg 이하(목적지 위로 솟았다 수직으로 떨어지는 카드 막기. approachShape)
 //   bowArcs[].bow2·lift2 (선택) 뒤쪽 제어점의 옆·위 거리(없으면 bow·lift)
+//   spatial.byGoal   (선택) { 목적지 id: { max_cm, view_cm } }: 그 목적지 구간만 경로 차이 기준을 바꿈
+//   approachShape.byGoal (선택) { 목적지 id: { side_deg 등 } }: side_deg = 옆 그림(x-z)에 비친 마지막 15% 의 내려오는 각도 상한
+//   naturalByGoal    (선택) { 목적지 id: { back 등 } }: 그 목적지 구간만 자연스러움 기준을 바꿈(C4 약 접시: 관절 되돌기 back 1.25 rad)
 //   practice      'shelf' (모든 작업이 shelf 의 연습 한 화면을 함께 씀. shelf 만 { from, to } 를 가짐)
 //   metrics       정확히 3개, 첫 번째는 'time_s'(작업끼리 시간 가중치를 비교). lib/metrics.js 의 key 나 이 작업 metrics.mjs 의 key
 //   demo          ['start' | 목적지 id, 목적지 id]: 소개 화면에서 반복 재생할 구간(관절 보간 경로, 안 되면 처음 되는 후보)
