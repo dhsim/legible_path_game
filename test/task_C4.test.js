@@ -30,7 +30,7 @@ test('C4 장면: 지표가 재는 머리가 화면에 그리는 사람 모형의
   const { spec } = await loadTask('C4');
   const { HEAD } = await import('../tasks/C4/scene.mjs');
   assert.ok(spec.people[0].parts.some((p) => p.c && p.c.every((v, i) => near(v, HEAD.c[i], 1e-4)) && near(p.r, HEAD.r)), 'HEAD is drawn');
-  // 1.4 로컬 재설계: 손에 건네기(HAND)는 빠지고 약 접시(MED)·컵 받침(WATER)만(scripts/remove_glasses_task.mjs). HAND 가 있을 때만 그 규칙을 본다
+  // 1.4 로컬 재설계: 손에 건네기(HAND)는 빠지고 약 접시(MED)·컵 받침(WATER)만. HAND 가 있을 때만 그 규칙을 본다
   const hand = spec.goals.find((g) => g.id === 'HAND');
   if (hand) assert.deepEqual(hand.dir, [0, 0, -1]);
   else assert.deepEqual(spec.goals.map((g) => g.id), ['MED', 'WATER']);
