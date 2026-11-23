@@ -268,7 +268,22 @@ export const TOOL = {
       0,
       0.163,
       0.011
-    ]
+    ],
+    // 2026-11-21: 그린 툴(손가락·그리퍼 몸통 모서리·손잡이 구 사이)이 충돌 구 밖으로 MARGIN 넘게 나오던 것(최대 1.3cm, test/tasks.test.js)을 덮는 구
+    [-0.02, 0, 0.118, 0.02],
+    [0.02, 0, 0.118, 0.02],
+    [-0.02, 0, 0.146, 0.02],
+    [0.02, 0, 0.146, 0.02],
+    [-0.05, 0, 0.05, 0.025],
+    [0.05, 0, 0.05, 0.025],
+    [-0.05, 0, 0.092, 0.025],
+    [0.05, 0, 0.092, 0.025],
+    [-0.07, 0, 0.163, 0.011],
+    [-0.054, 0, 0.163, 0.011],
+    [-0.034, 0, 0.163, 0.011],
+    [-0.014, 0, 0.163, 0.011],
+    [0.006, 0, 0.163, 0.011],
+    [0.026, 0, 0.163, 0.011]
   ]
 };
 
@@ -324,8 +339,21 @@ export default {
     boxes: [],
   },
   people: [{ parts: parts.map(part=>({...part,...Object.fromEntries(['a','b','c'].filter(key=>part[key]).map(key=>[key,[part[key][0],part[key][1]-0.05,part[key][2]]]))})) }],
-  start: { pos: [0.607,-0.05,0.44], dir: [1,0,0] },
-  goals: SPOTS.map((pos, k) => ({ id: ['G1','G2','G3','G7'][k], name: { ko: NAMES.ko[k], en: NAMES.en[k] }, pos, dir: [1,0,0], approach: APPROACH })),
+  // 출발: 칼을 수평(칼끝 +x)으로 든 채 그리퍼가 아래를 향한 자세(툴 축 = 연직 아래), 칼 손잡이 가운데가 손 앞 위 35cm.
+  // 목적지: 같은 그리퍼 아래 방향으로 탁자 위 1.2cm 에 칼을 눕혀 놓음(손잡이 21mm 아래 탁자와 1.5mm). 두 카드(scripts/build_c1_two_styles.mjs)가 이 값으로 만들어짐
+  start: { pos: [0.25, -0.05, 0.35], dir: [0, 0, -1] },
+  goals: SPOTS.map((pos, k) => ({ id: ['G1','G2','G3','G7'][k], name: { ko: NAMES.ko[k], en: NAMES.en[k] }, pos, dir: [0, 0, -1], approach: APPROACH })),
+  // 두 카드 설계(owner 결정: C1 은 목적지 하나 + 두 카드 이분 선택, scripts/analyze.py binary_choice). scripts/build_c1_two_styles.mjs 가 이 값만 읽어 C1.json 전체를 만든다.
+  //   direct-fast: 출발 → 목적지 직선(칼 수평 유지)으로 도착한 뒤 제자리에서 손목을 180° 돌려 손잡이를 사람 쪽으로(사람 팔 사이 빈 곳으로 돎)
+  //   lateral-horizontal: 바깥 한 점(사람 몸 옆, |y + 0.05| = bow)까지 원호 한 번(위로 솟지 않음) 뒤 탁자 높이로 옆에서 수평 직선 진입
+  twoStyles: {
+    seed: 31,                       // 출발 자세 역기구학 시작값을 고르는 난수(같은 값이면 같은 카드)
+    startCandidates: 20,            // 서로 다른 출발 자세(관절 0.3rad 이상 차이) 몇 개까지 시험
+    steps: 100, turnSteps: 50,      // 경로 점 수(옮기기), 손목 돌리기 점 수
+    maxJointStep: 0.35,             // 이웃 점 사이 관절 변화 한도(rad): 넘으면 다른 역기구학 가지로 튄 것
+    lateral: { bows: [0.34, 0.40, 0.46, 0.52], outerX: 0.20, join: 0.65, ctrlBackX: 0.06, ctrlZFrac: 0.45 },
+    timing: { slack: 1.15, lateralGapS: 1.5, lateralPeakFrac: 0.65, directMoveScale: 0.65 },
+  },
   practice: 'shelf',
   metrics: ['time_s', 'C1_blade_cm', 'C1_tip_approach_cms'],
   demo: ['start', 'G3'],   // 소개 화면: 칼꽂이에서 가운데 지점으로

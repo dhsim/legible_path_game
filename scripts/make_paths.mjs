@@ -836,7 +836,8 @@ export async function specHash(id) {
   const { spec } = await loadTask(id), url = new URL(`../tasks/${id}/metrics.mjs`, import.meta.url);
   let src = '';
   try { src = readFileSync(url, 'utf8'); } catch { /* 작업 지표 파일 없음 */ }
-  return createHash('sha256').update(JSON.stringify(spec) + src).digest('hex');
+  // 줄 끝을 LF 로 맞춤: Windows(core.autocrlf)에서 CRLF 로 받은 지표 파일도 같은 해시(2026-11-21: C1 데이터가 CRLF 로 잰 값이라 CI 에서 달랐음)
+  return createHash('sha256').update(JSON.stringify(spec) + src.replace(/\r\n/g, '\n')).digest('hex');
 }
 const DATA_DIR = new URL('../public/data/tasks/', import.meta.url);
 // 작업 목록: 등록된 작업(tasks/index.mjs)의 데이터 파일들에서 다시 만든다(브랜치마다 작업을 더해도 이 명령 하나로 맞출 수 있게).
