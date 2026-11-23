@@ -48,7 +48,7 @@ const near = (a, b, tol = 1e-9) => Math.abs(a - b) < tol;
 const ctx = (o) => ({ t: [], q: [], tip: [], axis: [], moving: [0, 0], sweep: [], spheres: () => [], personPoint: () => null, ...o });
 test('네 도착점마다 유효한 경로 묶음이 있고 지배적인 카드는 없다',()=>{
   const d=JSON.parse(readFileSync(new URL('../public/data/tasks/C1.json',import.meta.url),'utf8'));
-  assert.deepEqual(d.goals.map(g=>g.name.ko),['A','B','C','D']);assert.equal(d.goalChoiceCount,1);
+  assert.deepEqual(d.goals.map(g=>g.name.ko),['가','나','다','라']);assert.deepEqual(d.goals.map(g=>g.name.en),['a','b','c','d']);assert.equal(d.goalChoiceCount,1);
   useTask(scene,metrics);
   for(const goal of d.goals){
     const entry=d.segments[`start>${goal.id}`];assert.ok(entry,goal.id);
@@ -81,7 +81,7 @@ test('C1_tip_approach_cms: 칼끝이 가장 가까운 사람 쪽으로 다가가
   assert.ok(near(metrics.C1_tip_approach_cms.compute(ctx({ t, tip, moving: [0, 3], personPoint })), METRICS.approach_cms.compute(ctx({ t, tip, moving: [0, 3], personPoint }))));
 });
 
-test('장면: 작은 반원에 A~D 네 지점을 같은 간격으로 배치한다', () => {
+test('장면: 작은 반원에 가~라(a~d) 네 지점을 같은 간격으로 배치한다', () => {
   assert.equal(scene.goals.length,4);
   assert.equal(HANDOVER_ARC.radius,.08);
   const {center,radius}=HANDOVER_ARC;

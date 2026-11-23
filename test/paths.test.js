@@ -36,7 +36,9 @@ for (const d of tasks) {
     const ids = d.goals.map((g) => g.id), { spec } = await loadTask(d.id);
     assert.deepEqual(ids, spec.goals.map((g) => g.id));   // 목록이 비어 아래 검사가 공허하게 통과하지 않게, 작업 정의의 목적지 목록과 대조
     assert.equal(Object.keys(d.segments).length, spec.independentGoals ? ids.length : ids.length * ids.length);
-    assert.equal(d.cards, CARDS);
+    // C1 은 두 카드 이분 선택(tasks/C1/scene.mjs twoStyles, scripts/build_c1_two_styles.mjs): 묶음마다 정확히 2장, 나머지 작업은 CARDS 장
+    const n = spec.twoStyles ? 2 : CARDS;
+    assert.equal(d.cards, n);
     assert.ok(Number.isInteger(d.sets) && d.sets >= 1);
     const froms = spec.independentGoals ? ['start'] : ['start', ...ids];
     for (const from of froms) for (const to of ids) if (from !== to) assert.ok(d.segments[`${from}>${to}`]?.sets.length >= 1, `${from}>${to}`);
@@ -45,12 +47,12 @@ for (const d of tasks) {
       assert.equal(new Set(cardIds).size, cardIds.length, `${key} duplicate card ids`);
       assert.ok(g.sets.length >= 1 && g.sets.length <= d.sets, key);
       assert.equal(new Set(g.sets.map((s) => [...s].sort().join())).size, g.sets.length, `${key} identical sets`);
-      for (const s of g.sets) assert.ok(s.length >= MIN_CARDS && s.length <= CARDS && new Set(s).size === s.length && s.every((id) => cardIds.includes(id)), key);
+      for (const s of g.sets) assert.ok(s.length >= Math.min(MIN_CARDS, n) && s.length <= n && new Set(s).size === s.length && s.every((id) => cardIds.includes(id)), key);
       assert.ok(cardIds.every((id) => g.sets.some((s) => s.includes(id))), `${key} has a card in no set`);
     }
     assert.equal(new Set(allCards.map(([, c]) => c.id)).size, allCards.length);   // 응답에는 카드 id 만 저장하므로 작업 안에서 겹치지 않아야 함
-    const short = allSets.filter(([, s]) => s.length < CARDS).length;
-    assert.ok(short <= (15 / 200) * allSets.length, `${short} sets have fewer than ${CARDS} cards`);   // m0609-3 검사의 한도(200묶음 중 15)와 같은 비율
+    const short = allSets.filter(([, s]) => s.length < n).length;
+    assert.ok(short <= (15 / 200) * allSets.length, `${short} sets have fewer than ${n} cards`);   // m0609-3 검사의 한도(200묶음 중 15)와 같은 비율
   });
 
   test(`${w} 후보 경로는 출발·도착 자세에서 정확히 시작하고 끝나며, 툴 끝이 목적지에 닿음`, () => {

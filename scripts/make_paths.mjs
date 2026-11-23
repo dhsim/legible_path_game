@@ -10,6 +10,8 @@
 // 카드 묶음 고르기(아래 '카드 묶음 고르기' 참고): 구간마다 SETS 판의 묶음을 D 최적 실험 설계로 고른다.
 // usage: node scripts/make_paths.mjs --task <id> [--workers N]   (워커 기본값은 코어 수, 결과는 워커 수·실행과 무관하게 같음)
 //        node scripts/make_paths.mjs --index                    (데이터 파일들로 index.json 만 다시 만듦)
+//        node scripts/make_paths.mjs --task <id> --meta         (경로·카드는 그대로, 데이터의 지표 정보(이름·설명 글)만 지금 라이브러리로 바꾸고 hash 다시 잼.
+//                                                                 작업 정의(spec_hash)와 계산판(version)이 데이터와 같을 때만)
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -903,13 +905,24 @@ if (!isMainThread) {
 }
 
 async function main() {
-  const { values: arg } = parseArgs({ options: { task: { type: 'string' }, workers: { type: 'string' }, index: { type: 'boolean' }, patch: {type:'boolean'}, cache: { type: 'string' } } });
+  const { values: arg } = parseArgs({ options: { task: { type: 'string' }, workers: { type: 'string' }, index: { type: 'boolean' }, meta: { type: 'boolean' }, patch: {type:'boolean'}, cache: { type: 'string' } } });
   if (arg.index) { console.log(`wrote index.json: ${writeIndex().map((t) => t.id).join(', ')}`); return; }
   if (!arg.task) throw new Error('usage: node scripts/make_paths.mjs --task <id> [--workers N] | --index');
   const workers = arg.workers ? Number(arg.workers) : availableParallelism();
   if (!(Number.isInteger(workers) && workers >= 1)) throw new Error('--workers must be a positive integer');
   const { spec, metrics } = await loadTask(arg.task);
   useTask(spec, metrics);
+  if (arg.meta) {   // 지표 글만 바뀐 경우(예: 2026-11 '툴 끝 이동 거리' → '이동 거리'): 후보를 다시 재면 경로가 달라질 수 있어 경로는 두고 글만 바꿈
+    const file = new URL(`${spec.id}.json`, DATA_DIR), d = JSON.parse(readFileSync(file, 'utf8'));
+    if (d.version !== VERSION || d.spec_hash !== await specHash(spec.id)) throw new Error(`${spec.id}.json is not from the current task definition; run --task ${spec.id} without --meta`);
+    d.metrics = METRIC_LIST.map(metricMeta);
+    if (d.metrics_extra) d.metrics_extra = METRIC_ALL.filter((m) => !METRIC_LIST.includes(m)).map(metricMeta);
+    const { version, hash, spec_hash, design, ...body } = d;
+    d.hash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    writeFileSync(file, JSON.stringify(d)); writeIndex();
+    console.log(`refreshed metric info in public/data/tasks/${spec.id}.json (routes unchanged), hash ${d.hash.slice(0, 12)}`);
+    return;
+  }
   const t0 = Date.now();
   { // 받침과 장면·사람 사이 여유(받침은 관절과 무관)
     const base = Math.min(...SPH[0].map((s) => Math.min(...[...OBST, ...PEOPLE].map((d) => d(s) - s[3]))));

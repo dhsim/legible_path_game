@@ -308,7 +308,7 @@ const SPOTS = [-90,-30,30,90].map(deg=>{
   const a=deg*Math.PI/180;
   return [HANDOVER_ARC.center[0]-HANDOVER_ARC.radius*Math.cos(a),HANDOVER_ARC.center[1]+HANDOVER_ARC.radius*Math.sin(a),TIP_Z];
 });
-const NAMES = { ko: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], en: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] };
+const NAMES = { ko: ['가', '나', '다', '라', '마', '바', '사', '아', '자'], en: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] };   // 영어는 카드 이름(A/B/C)과 겹치지 않게 소문자(main·shelf 와 같음)
 export const SHOULDERS = [-1, 1].map((s) => [xT, s * (B.bideltoid / 2), zShoulder]);   // 견봉(어깨 끝) 위치
 export const REACH = B.armToWrist;
 

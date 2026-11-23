@@ -4,7 +4,7 @@
    "id": "C1",
    "file": "C1.json",
    "version": "m0609-5",
-   "hash": "609c318d2986d9b24e409ac2108646ec8b2b45fa9dd0e5947027797dbd0ee683",
+   "hash": "0c6009996e96b0de2fcb612bde4a9b4a777dd8079f98e0966711c830612d705c",
    "name": {
     "ko": "칼 건네기",
     "en": "Knife hand-over"
@@ -34,7 +34,7 @@
    "id": "shelf",
    "file": "shelf.json",
    "version": "m0609-5",
-   "hash": "7a574f61bfc5aa6c529eb8644d9f5b825029cd3cef93260917b62e2a45f9171b",
+   "hash": "51ee72ced198b733e390de5f560ba8cc640ef82c7b70ec89cae1bb673588a057",
    "name": {
     "ko": "선반 칸",
     "en": "Shelf bays"
