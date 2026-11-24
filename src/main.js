@@ -12,7 +12,7 @@ import { validateSubmission, orderTasks, isMonths } from '../lib/validate.js';
 import { createItemTimer } from '../lib/item_times.js';
 import { chosenRouteReviews, routeReviewMetrics } from '../lib/route_review.js';
 import { taskStepCount } from '../lib/task_flow.js';
-import { currentResources, nextResources, interpolateResources, routeBatteryUse, RESOURCE_MODEL } from '../lib/emergency_resources.js';
+import { currentResources, nextResources, routeBatteryUse, RESOURCE_MODEL } from '../lib/emergency_resources.js';
 
 const API = '/api';   // 화면과 같은 곳에 배포되는 서버 함수
 const qs = new URLSearchParams(location.search);
@@ -99,7 +99,6 @@ if (DATA.C4) {
   DATA.C4.views.intro = { pos: [0.64, -1.81, 0.02], target: [-0.31, 0.08, 0.14] };
   // C4의 세 시점은 약 캡슐 기본 구도와 같은 중심·거리를 공유한다.
   DATA.C4.views.back = DATA.C4.views.capsule;
-  DATA.C4.views.side = { pos: [0.69, 1.14, 0.02], target: [-0.31, 0.08, 0.14] };
   DATA.C4.views.top = { pos: [-0.31, 0.08, 1.60], target: [-0.31, 0.08, 0.14] };
   // 기존 옆 시점을 장면 중심 기준으로 시계방향 약 80° 회전한 기본 시점.
 DATA.C4.views.side = { pos: [-0.72, 1.42, 0.9], target: [0.3, 0.3, 0.15] };
@@ -171,6 +170,7 @@ let cur = null;   // 지금 하는 작업 { data, rec(S.tasks 의 기록) }
 const goalName = (data, id) => (id === 'start' ? L.startName : data.goals.find((g) => g.id === id).label);
 const goalQ = (data, id) => (id === 'start' ? data.start.q : data.goals.find((g) => g.id === id).q);
 const cardOf = (entry, id) => entry.cards.find((c) => c.id === id);
+const startEndNames = () => ({ start: lang === 'ko' ? '출발' : 'Start', end: lang === 'ko' ? '도착' : 'End' });
 
 // 3D 화면: 작업이 바뀌면 이전 장면을 정리하고 새로 만든다. 시점 버튼(틀에 가려 안 보일 때)은 화면 칸에 한 번만 붙인다
 let goalTap = null, viewChanges = 0, controlAction = null;   // controlAction: 조작 연습에서 회전·확대축소를 실제 카메라 변화로 확인
@@ -229,8 +229,6 @@ setLang(lang);
 
 const options = (list) => `<option value="">${L.pick}</option>` + list.map((x) => `<option value="${esc(x)}">${esc(opt(x))}</option>`).join('');   // 기본값이 그대로 저장되지 않게 빈 칸부터
 const radios = (name, list, show = opt) => list.map((x) => `<label class="choice"><input type="radio" name="${name}" value="${esc(x)}"> ${esc(show(x))}</label>`).join('');
-const likert = (name, q) => `<label>${q}</label><div class="likert">${[1, 2, 3, 4, 5].map((v) =>
-  `<label><input type="radio" name="${name}" value="${v}"><span>${v}</span></label>`).join('')}<label class="na"><input type="radio" name="${name}" value="na"><span>${L.na}</span></label></div><p class="muted">${L.scale}</p>`;
 const picked = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
 const likertValue = (name) => { const v = picked(name); return v === undefined ? undefined : v === 'na' ? null : Number(v); };   // null = 답하지 않음
 
@@ -361,8 +359,9 @@ function profile() {
   };
   panel.oninput=captureProfile;panel.onchange=captureProfile;
   CHECKS.forEach((id, k) => { $(id).checked = checked[k]; });
+  const kindBoxes = [...panel.querySelectorAll('input[name="robot_exp_kind"]')];
   for (const value of Array.isArray(S.robot_exp_kind) ? S.robot_exp_kind : S.robot_exp_kind ? [S.robot_exp_kind] : []) {
-    const box = [...document.querySelectorAll('input[name="robot_exp_kind"]')].find((x) => x.value === value); if (box) box.checked = true;
+    const box = kindBoxes.find((x) => x.value === value); if (box) box.checked = true;
   }
   $('exp_other').value = S.robot_exp_other || '';
   // 답하지 않음이면 숫자 칸을 막고, 경험 '없음'이면 0개월로 채워 막는다(둘이 어긋난 응답이 생기지 않게, 서버도 같은 규칙)
@@ -378,17 +377,14 @@ function profile() {
     $('exp_other').hidden = !active; $('exp_other').disabled = !active;
     if (!active) $('exp_other').value = '';
   };
-  document.querySelectorAll('input[name="robot_exp_kind"]').forEach((box) => { box.onchange = () => {
-    if (box.checked && exclusive.has(box.value)) document.querySelectorAll('input[name="robot_exp_kind"]').forEach((x) => { if (x !== box) x.checked = false; });
-    else if (box.checked) document.querySelectorAll('input[name="robot_exp_kind"]').forEach((x) => { if (exclusive.has(x.value)) x.checked = false; });
+  kindBoxes.forEach((box) => { box.onchange = () => {
+    if (box.checked && exclusive.has(box.value)) kindBoxes.forEach((x) => { if (x !== box) x.checked = false; });
+    else if (box.checked) kindBoxes.forEach((x) => { if (exclusive.has(x.value)) x.checked = false; });
     monthsNa(); updateOther();
   }; });
   monthsNa(); updateOther();
   $('back').onclick = () => {
     captureProfile();panel.oninput=null;panel.onchange=null;
-    Object.assign(S, { age_range: $('age').value, major: $('major').value, academic_status: $('academic').value,
-      robot_exp_kind: [...document.querySelectorAll('input[name="robot_exp_kind"]:checked')].map((x) => x.value), robot_exp_other: $('exp_other').value.trim(),
-      robot_exp_months: $('months').value === '' ? undefined : $('months').valueAsNumber, robot_use_freq: $('freq').value });
     intro();
   };
   panel.querySelectorAll('.lang button').forEach((b) => { b.onclick = () => { setLang(b.dataset.l); intro(); }; });
@@ -488,14 +484,10 @@ function choose({ item, title, sub, data, entry, from, endpointName = '' }, done
   }
   view.stop(); view.setPose(from);
   view.setCollisionWarning?.(false);
-  showWaterNotice(data.id === 'C4' && entry === data.segments['start>WATER']);
-  const set_index = Math.floor(Math.random() * entry.sets.length);
   const waterChoice = data.id === 'C4' && entry === data.segments['start>WATER'];
-  const choiceMetrics = waterChoice ? [
-    { key: 'time_s', label: { ko: '이동 시간', en: 'Travel time' }, unit: { ko: '초', en: 's' }, decimals: 1 },
-    { key: 'tilt_deg', label: { ko: '최대 기울기', en: 'Max tilt' }, unit: { ko: '도', en: 'deg' }, decimals: 1 },
-    { key: 'C4_cup_acc', label: { ko: '최대 가속도', en: 'Peak acceleration' }, unit: { ko: 'm/s²', en: 'm/s²' }, decimals: 2 },
-  ] : data.metrics;
+  showWaterNotice(waterChoice);
+  const set_index = Math.floor(Math.random() * entry.sets.length);
+  const choiceMetrics = waterChoice ? routeReviewMetrics(data, 'WATER') : data.metrics;
   const cands = entry.sets[set_index].map((id) => cardOf(entry, id));
   const resourceBaseline = data.id === 'E1' ? currentResources(data, cur.rec.segments) : null;
   if (resourceBaseline) {
@@ -513,9 +505,7 @@ function choose({ item, title, sub, data, entry, from, endpointName = '' }, done
   const endpointPath = cands[0].q;
   // 표시된 출발 경로와 컵을 든 로봇의 초기 자세를 일치시킨다.
   view.setPose(endpointPath[0]);
-  const endpointLabels = data.id === 'C4'
-    ? { start: lang === 'ko' ? '출발' : 'Start', end: lang === 'ko' ? '도착' : 'End' }
-    : { start: L.endpointStart, end: L.endpointEnd(endpointName) };
+  const endpointLabels = data.id === 'C4' ? startEndNames() : { start: L.endpointStart, end: L.endpointEnd(endpointName) };
   view.showEndpoints(endpointPath[0], endpointPath.at(-1), endpointLabels);
   view.showCandidates(shown.map((s, k) => ({ id: s.cand_id, q: cands[perm[k]].q, common: cands[perm[k]].common, color: s.color })));
   view.highlight(null);
@@ -639,13 +629,10 @@ function taskIntro() {
   const { data, rec } = cur, v = showScene(data);
   updateEmergencyResources(data, rec);
   if (data.id === 'E1') showEmergencyNotice(rec);
-  if (data.id === 'C4') v.setView('intro');
-  if (data.id === 'C1') v.setView('intro');
+  if (data.id === 'C4' || data.id === 'C1') v.setView('intro');
   v.stop(); v.showCandidates([]); v.markOrder([]); v.setPayload?.(data.payloads?.[0] || null); v.setPose(data.start.q);
   const demo = data.demo && { id: 'demo', q: data.demo.q };
-  if (demo) v.showEndpoints(demo.q[0], demo.q.at(-1), data.id === 'C4'
-    ? { start: lang === 'ko' ? '출발' : 'Start', end: lang === 'ko' ? '도착' : 'End' }
-    : { start: L.endpointStart, end: L.endpointEnd(data.goals[0]?.name?.[lang] || '') });
+  if (demo) v.showEndpoints(demo.q[0], demo.q.at(-1), data.id === 'C4' ? startEndNames() : { start: L.endpointStart, end: L.endpointEnd(data.goals[0]?.name?.[lang] || '') });
   else v.showEndpoints(null);
   panel.innerHTML = `<h2>${L.taskTitle(rec.position + 1, S.task_order.length, esc(data.name[lang]))}</h2><p class="task-intro-copy">${esc(data.intro[lang])}</p>
     ${data.id === 'C4' ? '' : `<p class="muted">${data.id === 'C1' ? L.c1IntroHint : L.introHint}</p>`}<button class="primary" id="go">${data.id === 'C1' ? L.c1IntroGo : L.introGo}</button>`;
@@ -661,11 +648,6 @@ function pickGoal(i) {
   if (i >= taskStepCount(cur.data)) return finishCurrentTask();
   const { data, rec } = cur, from = i === 0 ? 'start' : rec.order[i - 1];
   const payload = data.payloads?.[i];
-  const payloadKo = { capsule: '약 캡슐', cup: '가득 찬 물컵' }[payload];
-  const payloadStory = {
-    capsule: '환자가 복용할 약을 요청했습니다. 로봇이 작은 캡슐을 환자의 손 가까이 가져갑니다.',
-    cup: '환자가 약을 삼킬 물을 요청했습니다. 로봇이 물이 가득 찬 컵을 흘리지 않게 가져갑니다.',
-  }[payload];
   view.stop(); view.showCandidates([]); view.showEndpoints(null); view.markOrder(rec.order); view.setPayload?.(payload || null); view.setPose(goalQ(data, from));
   updateEmergencyResources(data, rec);
   if (data.id === 'C4') view.setView(payload === 'capsule' ? 'capsule' : payload === 'cup' ? 'cup' : data.defaultView || 'back');
@@ -676,8 +658,7 @@ function pickGoal(i) {
     return segment(i, to, { t_goal_shown: t, t_goal_commit: t, goal_events: [], goal_view_changes: 0, goal_hidden_ms: 0 });
   }
   const left = data.goals.filter((g) => !rec.order.includes(g.id)).map((g) => esc(g.label)).join(', ');
-  panel.innerHTML = `<h2>${data.id === 'C4' && payloadKo ? `${i + 1}. ${payloadKo} 옮기기` : data.id === 'C1' ? L.c1GoalTitle(i + 1, data.goals.length) : L.goalTitle(i + 1, data.goals.length)}</h2>
-    ${payloadStory ? `<p>${esc(payloadStory)}</p>` : ''}
+  panel.innerHTML = `<h2>${data.id === 'C1' ? L.c1GoalTitle(i + 1, data.goals.length) : L.goalTitle(i + 1, data.goals.length)}</h2>
     <p>${data.id === 'C1' ? L.c1GoalAsk(left) : L.goalAsk(left)}</p>
     <p class="muted">${data.id === 'C1' ? L.c1GoalHelp : L.goalHelp}</p><div class="goal-status"><p id="picked"></p><p id="err" class="error"></p></div>
     <button class="primary" id="go" disabled>${L.goalGo}</button>`;
@@ -716,15 +697,14 @@ function segment(i, to, goalPick) {
   const resourceBefore = data.id === 'E1' ? currentResources(data, rec.segments) : null;
   const entry = data.segments[`${from}>${to}`];
   if (data.id === 'C1') { view.setGoalFocus(to); view.setRouteView(entry.cards); }
-  const payload = data.payloads?.[i], payloadKo = { capsule: '약 캡슐', cup: '가득 찬 물컵' }[payload];
-  const fixedSub = payload === 'capsule' ? '약을 환자 옆 약 접시로 옮기는 경로입니다.\n' : payload === 'cup' ? '준비 테이블의 가득 찬 물컵을 환자 옆 컵 받침으로 옮기는 경로입니다.\n' : '';
-  choose({ item: `task${rec.position + 1}_route_${i + 1}`, title: data.id === 'C4' ? `${payloadKo} 가져가기` : data.id === 'C1' ? L.c1SegTitle(esc(goalName(data, from)), esc(goalName(data, to))) : L.segTitle(i + 1, data.goals.length, esc(goalName(data, from)), esc(goalName(data, to))), sub: data.id === 'C4' ? `${fixedSub} A·B·C 중 가장 적절한 경로를 골라 주세요.` : data.id === 'C1' ? L.c1SegSub : SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from), endpointName: goalName(data, to) }, (r, cands) => {
+  const payload = data.payloads?.[i];
+  choose({ item: `task${rec.position + 1}_route_${i + 1}`, title: data.id === 'C4' ? L.c4SegTitle(payload) : data.id === 'C1' ? L.c1SegTitle(esc(goalName(data, from)), esc(goalName(data, to))) : L.segTitle(i + 1, data.goals.length, esc(goalName(data, from)), esc(goalName(data, to))), sub: data.id === 'C4' ? L.c4SegSub(payload) : data.id === 'C1' ? L.c1SegSub : SHOW_NUMBERS ? L.segSub : L.segSubHidden, data, entry, from: goalQ(data, from), endpointName: goalName(data, to) }, (r, cands) => {
     rec.order.push(to);
     const selected = cands.find(x => x.id === r.chosen);
     const resourceAfter = resourceBefore ? nextResources(data, resourceBefore, selected) : null;
     rec.segments.push({ index: i, from, to, ...goalPick, ...r, ...(resourceBefore ? { resources: { model: RESOURCE_MODEL, before: resourceBefore, after: resourceAfter } } : {}) });
     saveDraft('tasks');
-    const c = cands.find((x) => x.id === r.chosen);
+    const c = selected;
     view.showCandidates([{ id: c.id, q: c.q, common: c.common, color: '#1f2430' }]);
     panel.innerHTML = `<p class="muted">${L.moving}</p>`;
     view.setPose(goalQ(data, from));
@@ -736,32 +716,6 @@ function segment(i, to, goalPick) {
 
 // 참가자가 본 카드 숫자(작업 순서대로, 같은 key 는 한 번)
 const seenMetrics = () => [...new Map(S.task_order.flatMap((id) => DATA[id].metrics).map((m) => [m.key, m])).values()];
-let closeReviewReplay = null;
-function openReviewReplay(review) {
-  closeReviewReplay?.();
-  const container=$('view'),parent=container.parentNode,next=container.nextSibling;
-  const dialog=document.createElement('dialog');
-  dialog.className='route-replay-dialog';dialog.setAttribute('aria-labelledby','routeReplayTitle');
-  dialog.innerHTML=`<header class="route-replay-header"><h2 id="routeReplayTitle">${lang==='ko'?'선택한 경로 다시 보기':'Replay your chosen route'}</h2><button id="routeReplayClose" type="button">${lang==='ko'?'닫기':'Close'} ×</button></header><div class="route-replay-footer"><button id="routeReplayRestart" type="button">▶ ${lang==='ko'?'처음부터 다시 보기':'Play again'}</button></div>`;
-  document.body.appendChild(dialog);dialog.insertBefore(container,dialog.querySelector('.route-replay-footer'));
-  const previousOverflow=document.body.style.overflow;document.body.style.overflow='hidden';
-  let closed=false;
-  const cleanup=()=>{
-    if(closed)return;closed=true;view.stop();
-    parent.insertBefore(container,next?.parentNode===parent?next:null);
-    document.body.style.overflow=previousOverflow;
-    dialog.remove();closeReviewReplay=null;
-  };
-  const close=()=>{if(dialog.open)dialog.close();cleanup();};
-  closeReviewReplay=close;
-  dialog.addEventListener('close',cleanup);
-  dialog.addEventListener('click',event=>{if(event.target===dialog)close();});
-  dialog.querySelector('#routeReplayClose').onclick=close;
-  dialog.querySelector('#routeReplayRestart').onclick=()=>{view.stop();view.play(review.card);};
-  dialog.showModal();
-  requestAnimationFrame(()=>{if(!closed){view.stop();view.play(review.card);}});
-}
-
 function survey() {
   S.timestamps.survey_shown ||= now();
   timer.start('survey', S.timestamps.survey_shown);
@@ -781,20 +735,18 @@ function survey() {
   if(taskReviewId) reviews=reviews.filter(review=>review.task_id===taskReviewId);
   else if(S.tasks.length) reviews=reviews.filter(review=>!S.survey.route_reviews.some(answer=>answer.task_id===review.task_id&&answer.segment_index===review.segment_index&&answer.chosen===review.card.id&&answer.t_submit));
   if(S.survey.review_ui_version!==3){S.survey_page=0;S.survey.review_ui_version=3;}
-  let answer,options,byKey,activeReviewIndex=-1;
+  let answer,options,byKey;
   const exclusive = ['기준 없음', '구간마다 달랐음', NO_ANSWER];
   const reasonLabel = key => byKey[key] ? label(byKey[key]) : opt(key);
   const rankingMarkup = () => {
-    const ranked=answer.path_reason_ranking,normal=options.filter(key=>!exclusive.includes(key));
+    const normal=options.filter(key=>!exclusive.includes(key));
     const ko=lang==='ko';
-    const selected=Object.keys(answer.reason_ranks);
     return `<p class="ranking-help">${ko?'같은 순위는 중복선택할 수 없어요.':'Each rank can be used once.'}</p><div class="rank-select-list">${normal.map(key=>{
       const rank=answer.reason_ranks[key];
       return `<label class="rank-select-row" data-selected="${Boolean(rank)}"><span>${esc(reasonLabel(key))}</span><select data-rank-select="${esc(key)}" aria-label="${esc(reasonLabel(key))} ${ko?'중요도 순위':'priority rank'}"><option value="">${ko?'선택 안 함':'Not ranked'}</option>${Array.from({length:5},(_,i)=>`<option value="${i+1}" ${rank===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label>`;
     }).join('')}</div>${answer.reason_ranks['기타']?`<input id="reasonOther" type="text" maxlength="100" aria-label="${ko?'기타 기준':'Other criterion'}" placeholder="${ko?'기타 기준을 적어 주세요':'Please specify'}" value="${esc(answer.other_reason||'')}">`:''}`;
   };
   const render = (page, resetScroll = true) => {
-    closeReviewReplay?.();
     $('reviewReplay')?.remove();
     if(taskReviewId&&page>=reviews.length*3){
       const completed=S.tasks.find(task=>task.task_id===taskReviewId);
@@ -831,7 +783,7 @@ function survey() {
           return card?[{id:card.id,q:card.q,common:card.common,color:shown.color}]:[];
         }));
         v.highlight(review.card.id);
-        v.showEndpoints(review.card.q[0],review.card.q.at(-1),{start:lang==='ko'?'출발':'Start',end:lang==='ko'?'도착':'End'});
+        v.showEndpoints(review.card.q[0],review.card.q.at(-1),startEndNames());
         if(review.data.id==='C4')v.setView(review.segment.to==='MED'?'capsule':review.segment.to==='WATER'?'cup':review.data.defaultView||'back');
         if(review.data.id==='C1'){v.setGoalFocus(review.segment.to);v.setRouteView(entry.cards);}
       }
@@ -841,7 +793,7 @@ function survey() {
       view.stop();document.body.classList.remove('route-review-mode','route-review-preview');document.body.classList.add('final-survey-mode');
     }
     document.body.classList.toggle('route-review-rank',!evaluation&&!preview&&!lookPage);
-    panel.classList.add('final-survey');activeReviewIndex=page;
+    panel.classList.add('final-survey');
     S.survey_page = page;
     saveDraft('survey');
     const section = (title, content) => `<fieldset class="survey-question"><legend>${esc(title)}</legend>${content}</fieldset>`;
@@ -878,13 +830,6 @@ function survey() {
       capture();const key=select.dataset.rankSelect;
       if(select.value)answer.reason_ranks[key]=Number(select.value);else delete answer.reason_ranks[key];
       answer.path_reason_ranking=Object.keys(answer.reason_ranks).sort((a,b)=>answer.reason_ranks[a]-answer.reason_ranks[b]);
-      capture();timer.answer('path_reason');render(page,false);
-    };
-    for (const button of panel.querySelectorAll('[data-reason]')) button.onclick=()=>{
-      capture();
-      const key=button.dataset.reason;
-      answer.path_reason_ranking=answer.path_reason_ranking.includes(key)?[]:[key];
-      answer.reason_ranks={};
       capture();timer.answer('path_reason');render(page,false);
     };
     if ($('reviewReplay')) {
@@ -986,10 +931,10 @@ const chosenCards = (t) => t.segments.map((s) => cardOf(DATA[t.task_id].segments
 const segsForScore = () => S.tasks.flatMap((t) => t.segments.map((s) => ({ candidates: shownCards(DATA[t.task_id], s), chosenIdx: s.shown.findIndex((x) => x.cand_id === s.chosen) })));
 
 // 이번 판 기록으로 만든 개인 문단: 작업별 방문 순서, 지표별로 가장 좋은 후보를 고른 횟수, 목적지 바꾸기, 재생, 오래 고민한 구간
-function myChoices(metrics) {
+function myChoices(metrics, scoreSegs) {
   const segs = S.tasks.flatMap((t) => t.segments.map((s) => ({ s, data: DATA[t.task_id] })));
   // 점수 막대와 같은 기준: 카드 사이 숫자 차이가 있던 구간만 세고, 막대가 "비교할 선택 부족"인 지표는 문장에서 뺀다(lib/scoring.js bestCounts)
-  const counts = bestCounts(segsForScore(), metrics);
+  const counts = bestCounts(scoreSegs, metrics);
   const best = metrics.flatMap((m, i) => (counts[i].enough ? [{ best: esc(txt(m).best), k: counts[i].k, n: counts[i].n }] : []));
   const switches = segs.reduce((a, { s }) => a + Math.max(0, s.goal_events.length - 1), 0);   // deliver 로 가는 구간은 기록이 비어 있음
   const plays = segs.reduce((a, { s }) => a + s.play_events.length, 0);
@@ -1021,7 +966,7 @@ function result(notice) {
   const name = top ? { name: txt(top).type, line: txt(top).line } : TYPES[lang][r.type ?? 'none'];
   const text = top ? { title: txt(top).title, about: txt(top).about } : TYPE_TEXT[lang][r.type];
   panel.innerHTML = `<div class="result"><p class="muted">${L.myType}</p><h1>${esc(name.name)}${text ? `<br><small>${esc(text.title)}</small>` : ''}</h1><p>${esc(name.line)}</p>${bars}
-    <h3>${L.choicesTitle}</h3>${myChoices(metrics)}
+    <h3>${L.choicesTitle}</h3>${myChoices(metrics, segs)}
     ${S.tasks.map((t) => `<p>${finalRoute(t)}</p>`).join('')}
     ${S.tasks.map((t, i) => `<button class="replay" data-i="${i}">${L.replay(esc(DATA[t.task_id].name[lang]), REPLAY_SPEED)}</button>`).join(' ')}
     ${text ? `<h3>${L.aboutTitle}</h3>${text.about.map((p) => `<p>${esc(p)}</p>`).join('')}` : ''}
