@@ -701,7 +701,7 @@ function pickGoal(i) {
     goalTap = null;
     const t_goal_commit = now();
     timer.end(`task${rec.position + 1}_goal_${i + 1}`, t_goal_commit);
-    segment(to, { t_goal_shown, t_goal_commit, goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
+    segment(i, to, { t_goal_shown, t_goal_commit, goal_events, goal_view_changes: viewChanges, goal_hidden_ms: S.hidden_ms - hidden0 });
   };
 }
 
