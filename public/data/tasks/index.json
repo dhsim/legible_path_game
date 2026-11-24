@@ -4,7 +4,7 @@
    "id": "C1",
    "file": "C1.json",
    "version": "m0609-5",
-   "hash": "3a850baebcfa696a6f4f479fff40fb9eadf529b9dd1230a9da40870fae7b50bd",
+   "hash": "0c6009996e96b0de2fcb612bde4a9b4a777dd8079f98e0966711c830612d705c",
    "name": {
     "ko": "칼 건네기",
     "en": "Knife hand-over"
@@ -14,17 +14,27 @@
    "id": "C4",
    "file": "C4.json",
    "version": "m0609-5",
-   "hash": "bacd601502725f47925e79a198e812af948d5e9edd49ad2180b57dadaf8912f1",
+   "hash": "f288c49cc32677da1c82d464d35732ce0271d0d41244bf86ca3928da728f321e",
    "name": {
-    "ko": "침대에 약 가져다주기",
-    "en": "Medicine to the bed"
+    "ko": "환자의 복약 돕기",
+    "en": "Helping a patient take medicine"
+   }
+  },
+  {
+   "id": "E1",
+   "file": "E1.json",
+   "version": "m0609-5",
+   "hash": "5c4ed652ed4de1b71d1db84f03a53ad8d066261632209da5fe78153eaf994b60",
+   "name": {
+    "ko": "응급 물품 보충하기",
+    "en": "Restocking emergency supplies"
    }
   },
   {
    "id": "shelf",
    "file": "shelf.json",
    "version": "m0609-5",
-   "hash": "7a574f61bfc5aa6c529eb8644d9f5b825029cd3cef93260917b62e2a45f9171b",
+   "hash": "51ee72ced198b733e390de5f560ba8cc640ef82c7b70ec89cae1bb673588a057",
    "name": {
     "ko": "선반 칸",
     "en": "Shelf bays"

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { CARDS, MIN_CARDS, PRACTICE_TASK, STUDY_TASKS } from '../lib/config.js';
-import { toolTip, LIMITS } from '../lib/robot.js';
+import { toolTip, LIMITS, linkFrames } from '../lib/robot.js';
 import { beats } from '../lib/metrics.js';
 import { tipCurve, minApart, useTask, MIN_CLEAR_RANGE, PRACTICE_TIME_RANGE } from '../scripts/make_paths.mjs';
 import { loadTask } from '../tasks/index.mjs';
@@ -35,35 +35,45 @@ for (const d of tasks) {
   test(`${w} 방문 순서마다 필요한 구간이 모두 있고, 구간마다 1~sets 판의 서로 다른 묶음(MIN_CARDS~CARDS 장, 대부분 CARDS 장)`, async () => {
     const ids = d.goals.map((g) => g.id), { spec } = await loadTask(d.id);
     assert.deepEqual(ids, spec.goals.map((g) => g.id));   // 목록이 비어 아래 검사가 공허하게 통과하지 않게, 작업 정의의 목적지 목록과 대조
-    assert.equal(Object.keys(d.segments).length, ids.length * ids.length);   // 출발 위치에서 ids.length 개 + 목적지끼리 방향별
-    assert.equal(d.cards, CARDS);
+    assert.equal(Object.keys(d.segments).length, spec.independentGoals ? ids.length : ids.length * ids.length);
+    // C1 은 두 카드 이분 선택(tasks/C1/scene.mjs twoStyles, scripts/build_c1_two_styles.mjs): 묶음마다 정확히 2장, 나머지 작업은 CARDS 장
+    const n = spec.twoStyles ? 2 : CARDS;
+    assert.equal(d.cards, n);
     assert.ok(Number.isInteger(d.sets) && d.sets >= 1);
-    for (const from of ['start', ...ids]) for (const to of ids) if (from !== to) assert.ok(d.segments[`${from}>${to}`]?.sets.length >= 1, `${from}>${to}`);
+    const froms = spec.independentGoals ? ['start'] : ['start', ...ids];
+    for (const from of froms) for (const to of ids) if (from !== to) assert.ok(d.segments[`${from}>${to}`]?.sets.length >= 1, `${from}>${to}`);
     for (const [key, g] of groups) {
       const cardIds = g.cards.map((c) => c.id);
       assert.equal(new Set(cardIds).size, cardIds.length, `${key} duplicate card ids`);
       assert.ok(g.sets.length >= 1 && g.sets.length <= d.sets, key);
       assert.equal(new Set(g.sets.map((s) => [...s].sort().join())).size, g.sets.length, `${key} identical sets`);
-      for (const s of g.sets) assert.ok(s.length >= MIN_CARDS && s.length <= CARDS && new Set(s).size === s.length && s.every((id) => cardIds.includes(id)), key);
+      for (const s of g.sets) assert.ok(s.length >= Math.min(MIN_CARDS, n) && s.length <= n && new Set(s).size === s.length && s.every((id) => cardIds.includes(id)), key);
       assert.ok(cardIds.every((id) => g.sets.some((s) => s.includes(id))), `${key} has a card in no set`);
     }
     assert.equal(new Set(allCards.map(([, c]) => c.id)).size, allCards.length);   // 응답에는 카드 id 만 저장하므로 작업 안에서 겹치지 않아야 함
-    const short = allSets.filter(([, s]) => s.length < CARDS).length;
-    assert.ok(short <= (15 / 200) * allSets.length, `${short} sets have fewer than ${CARDS} cards`);   // m0609-3 검사의 한도(200묶음 중 15)와 같은 비율
+    const short = allSets.filter(([, s]) => s.length < n).length;
+    assert.ok(short <= (15 / 200) * allSets.length, `${short} sets have fewer than ${n} cards`);   // m0609-3 검사의 한도(200묶음 중 15)와 같은 비율
   });
 
   test(`${w} 후보 경로는 출발·도착 자세에서 정확히 시작하고 끝나며, 툴 끝이 목적지에 닿음`, () => {
     for (const [key, c] of allCards) {
       const [a, b] = endsOf(key);
       assert.deepEqual(c.q[0], a, `${c.id} start`);
-      assert.deepEqual(c.q[c.q.length - 1], b, `${c.id} end`);
+      // 끝: 관절값이 같거나, 손목 관절만 한 바퀴(2π) 다른 같은 툴 자세(C1: 손목을 안·밖으로 돌려 같은 칼 자세로 도착하는 길, scripts/build_c1_sets.mjs)
+      const e = c.q[c.q.length - 1], same = e.every((v, i) => v === b[i]);
+      if (!same) {
+        assert.ok(e.every((v, i) => Math.abs(Math.atan2(Math.sin(v - b[i]), Math.cos(v - b[i]))) < 2e-3), `${c.id} end joints (mod 2π)`);
+        const F = linkFrames(e)[6], G = linkFrames(b)[6];
+        assert.ok(F.every((v, i) => Math.abs(v - G[i]) < 2e-3), `${c.id} end pose`);
+      }
     }
     for (const g of d.goals) assert.ok(toolTip(g.q, d.tool.tcp).every((v, i) => Math.abs(v - g.pos[i]) < 0.001), g.id);
   });
 
   test(`${w} 재생 시각은 0 에서 시작해 늘어나기만 하고, 표시 시간과 같음(소개 경로 포함)`, () => {
-    assert.ok(d.demo && d.demo.q.length >= 2, 'demo path missing');
-    for (const [, c] of [...allCards, ['demo', d.demo]]) {
+    if(d.id!=='E1')assert.ok(d.demo && d.demo.q.length >= 2, 'demo path missing');
+    else assert.equal(d.demo,null,'emergency introduction must not reveal candidate routes');
+    for (const [, c] of [...allCards, ...(d.demo ? [['demo', d.demo]] : [])]) {
       assert.equal(c.t.length, c.q.length, c.id);
       assert.equal(c.t[0], 0, c.id);
       assert.ok(c.t.every((v, i) => i === 0 || v >= c.t[i - 1]), c.id);
@@ -84,11 +94,15 @@ for (const d of tasks) {
   test(`${w} 한 묶음 안에서 표시 숫자로 한 카드가 다른 카드를 앞서거나 같은 숫자인 경우가 없고(회의록 규칙), 툴 경로가 눈에 띄게 다름`, async () => {
     const { spec, metrics } = await loadTask(d.id);
     useTask(spec, metrics);   // tipCurve 가 이 작업의 툴 길이를 쓰게
-    const same = (a, b) => keys.every((k) => a[k] === b[k]);
     const curve = new Map(allCards.map(([, c]) => [c.id, tipCurve(c)]));
     const apart = (a, b) => Math.max(...curve.get(a.id).map((p, i) => Math.hypot(...p.map((v, k) => v - curve.get(b.id)[i][k]))));
     const bad = [];
-    for (const [key, cs] of allSets) for (const a of cs) for (const b of cs) if (a !== b && (beats(d.metrics, a, b) || same(a, b) || apart(a, b) < minApart(a))) bad.push(`${key}: ${a.id} vs ${b.id}`);
+    // 목적지마다 카드 숫자가 다르면(metricsByGoal, C4) 그 구간 카드에 보이는 세 숫자로 잰다
+    const shownMetrics = (key) => { const g = d.metricsByGoal?.[key.split('>')[1]]; return g ? g.map((k) => [...d.metrics, ...(d.metrics_extra || [])].find((m) => m.key === k)) : d.metrics; };
+    for (const [key, cs] of allSets) for (const a of cs) for (const b of cs) {
+      const ms = shownMetrics(key), sameShown = ms.every((m) => a[m.key] === b[m.key]);
+      if (a !== b && (beats(ms, a, b) || sameShown || apart(a, b) < minApart(a))) bad.push(`${key}: ${a.id} vs ${b.id}`);
+    }
     assert.deepEqual(bad, []);
   });
 
@@ -102,7 +116,8 @@ for (const d of tasks) {
   });
 
   test(`${w} 전체 구간(공통 구간 포함)에서도 장애물과 1cm 이상 떨어지고, 옮기는 동안 값은 그 이상`, () => {
-    for (const [, c] of allCards) assert.ok(c.clearance_all_cm >= 1 && (c.clearance_cm === undefined || c.clearance_cm >= c.clearance_all_cm), c.id);
+    const noObstacles = !d.obstacles.rods.length && !d.obstacles.boxes.length;   // 장애물이 없으면 거리는 무한대(JSON null): C1
+    for (const [, c] of allCards) assert.ok((noObstacles && c.clearance_all_cm === null) || (c.clearance_all_cm >= 1 && (c.clearance_cm === undefined || c.clearance_cm >= c.clearance_all_cm)), c.id);
   });
 }
 

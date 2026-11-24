@@ -1,4 +1,4 @@
-// 작업 'C4'(콘셉트): 침대 옆 탁자 위 로봇이 탁자의 약 칸 두 곳, 물컵, 안경집을 집고, 침대에 반쯤 앉은 사람의 손에 건넨다.
+// 작업 C4: 준비 테이블의 약 캡슐과 물컵을 환자 옆 테이블로 옮긴다.
 // 좌표는 로봇 받침 기준(m, z 가 위, 받침 윗면 = 탁자 윗면 z=0). x 는 침대 길이 방향(+x 가 침대 머리 쪽), 침대는 로봇의 +y 쪽. 모양 규칙은 tasks/index.mjs 맨 위.
 // 할 일 고르기: 노인은 로봇이 물건을 가져다주는 일(Bring drink 등)과 약 알림은 받아들이지만, 어떤 약을 먹을지 정하는 일은 사람이 하길 더 바랐다.
 // 그래서 로봇은 이미 나눠 둔 약 칸에서 약을 집어 건네기만 한다(약을 고르지 않음).
@@ -48,7 +48,7 @@ export const BACKREST = 45 * deg;
 // 사람 위치(엉덩이 x, 머리 방향): 머리가 물건 4곳(방위각 -22°~11°)과 손(93°) 사이 방위각(43°)에 오게 해서 물건과 손 사이를 옮기는 길이 머리 옆을 지나게 했다.
 // 측정(2026-10-21, 후보 비교, 이때 머리 거리는 로봇 전체로 잼): 머리를 -x 쪽에 두고 물건을 탁자 양 끝에 나눈 배치는 HAND>CUP 후보 99개가 모두 34cm,
 // 머리를 +x 쪽에 두고 물건을 나눈 배치는 P1>HAND 후보 96개가 모두 58cm 로 같았다(옮기는 길이 머리에서 멀어지는 쪽이면 목적지 자세에서 거리가 정해짐)
-export const X_HIP = 0.25;   // 엉덩이(등판이 꺾이는 곳)의 x
+export const X_HIP = 0.35;   // 엉덩이(등판이 꺾이는 곳)의 x: 로봇은 환자의 상체보다 하체 쪽에 배치
 export const HEAD_X = 1;     // 머리 쪽 = +x
 const u = [HEAD_X * Math.cos(BACKREST), 0, Math.sin(BACKREST)];   // 몸통 축(엉덩이 → 머리)
 const n = [-HEAD_X * Math.sin(BACKREST), 0, Math.cos(BACKREST)];   // 몸통 앞쪽(배 쪽)
@@ -88,6 +88,13 @@ for (let k = 0; k < N_ROD; k++) {
 const xFoot = X_HIP + FEET * (BED.length - BACK_LEN);
 boxes.push({ min: [Math.min(X_HIP, xFoot), Y_BED, Z_MAT - BED.mattress], max: [Math.max(X_HIP, xFoot), Y_BED + BED.width, Z_MAT], kind: 'bed', color: '#c9d3de' });
 
+// 환자 반대편의 준비 테이블에서 약 캡슐과 물컵을 집어 옮긴다.
+const SUPPLY_TABLE = { min: [-0.28, -0.78, -0.04], max: [0.12, -0.48, 0] };
+boxes.push({ min: SUPPLY_TABLE.min, max: SUPPLY_TABLE.max, kind: 'supply-table', color: '#9a744d' });
+// 준비 테이블의 컵은 경로 계산에서 실제 장애물로 취급한다.
+// 화면용 에셋보다 조금 단순한 경계 상자를 사용하되 외곽 크기는 에셋과 맞춘다.
+boxes.push({ min: [-0.005, -0.675, 0], max: [0.085, -0.585, 0.13], kind: 'source-cup', color: '#dbe8ee' });
+
 // ---- 툴: 두 손가락 그리퍼(직접 만든 단순 도형). 크기는 공개된 Robotiq 2F-85 설명서 그림 치수를 따랐다(제품 메시는 쓰지 않음):
 // 몸통 Ø75, 바닥 몸통 높이 36.3, 그리퍼 높이 149.3, 손가락 사이 85, 손가락 바깥 98(두께 6.5), 손가락 패드 22 × 38, 링크부 너비 123.5 × 두께 35 (mm),
 // 커플링 포함 툴 끝(TCP) z = 174.0 mm → 커플링 두께 174.0 - 149.3 = 24.7 mm.
@@ -116,7 +123,7 @@ const tool = {
 // 높이는 경로 계산의 여유값(scripts/make_paths.mjs: 작업대 위 TABLE_MARGIN 1cm, 사람과 MARGIN 1.5cm)에서 정한다. 툴이 아래를 볼 때
 // 가장 낮은 툴 구는 손가락 구(반지름 1.5cm, 중심이 툴 끝보다 TCP - 0.165 = 0.9cm 위)라 그 아래 끝이 툴 끝보다 0.6cm 아래에 있다.
 const TABLE_MARGIN = 0.01, MARGIN = 0.015, FINGER_BELOW_TIP = 0.015 - (TCP - 0.165), SPARE = 0.005;   // SPARE: 역기구학 오차(1e-4m)보다 넉넉한 여분
-const GRASP_Z = TABLE_MARGIN + FINGER_BELOW_TIP + SPARE;   // 2.1cm: 탁자에 가장 가깝게 집는 높이
+const GRASP_Z = TABLE_MARGIN + FINGER_BELOW_TIP + SPARE;
 // 넣고 빼는 공통 직선(툴 축 = 연직). 물건을 들어 올리고 내려놓는 직선. 길이를 정할 물건 치수 근거가 없어 10cm 와 15cm 를 같은 8구간 후보로 비교했고(측정 2026-10-21),
 // 10cm 에서 '머리와 최소 거리'가 그 구간 최댓값과 같은 후보가 더 적었다(8구간 합 125개 vs 162개). 더 짧은 값은 비교하지 않음
 const LIFT = 0.10;
@@ -126,30 +133,93 @@ const HANDOFF = add(HAND, [0, 0, R_HAND + MARGIN + FINGER_BELOW_TIP + SPARE]);
 
 export default {
   id: 'C4',
-  name: { ko: '침대에 약 가져다주기', en: 'Medicine to the bed' },
+  name: { ko: '환자의 복약 돕기', en: 'Helping a patient take medicine' },
   intro: {
-    ko: '침대 옆 탁자 위 로봇이 약 칸 두 곳(약1, 약2), 물컵(컵), 안경집(안경)에서 물건을 하나씩 집어, 침대에 반쯤 앉은 사람의 손바닥(손) 위로 가져갑니다. 다음에 집을 물건만 고르면 로봇이 그 물건을 집어 손으로 가져가고, 손으로 가는 길도 고릅니다. 물건을 들고 내리는 10cm 직선은 모든 경로가 같고, 그 사이를 옮기는 길만 다릅니다.',
-    en: 'The robot on the bedside table picks things up one at a time from two pill slots (p1, p2), a water cup (cup) and a glasses case (gls), and brings each over the palm of a person half-sitting in bed (hnd). You choose only which item to pick next; the robot then picks it up and takes it to the hand, and you choose the route to the hand too. The 10 cm straight lift at each spot is the same for every route; only the way between spots differs.',
+    ko: '약과 물이 가득 찬 컵을 환자 옆으로 옮기는 작업입니다.\n이동 경로를 골라 주세요.',
+    en: 'Move a medicine capsule and a full cup of water to the bedside table. Choose a route for each item.',
   },
   robot: 'm0609',
   base: { surface: [TABLE.sx, TABLE.sy] },
   tool,
   obstacles: { rods, boxes },
   people: [{ parts: parts.map((p) => (p.c ? { c: r3(p.c), r: p.r } : { a: r3(p.a), b: r3(p.b), r: p.r })) }],
-  start: { pos: [0.25, -0.10, 0.35], dir: DOWN },   // 물건 위에서 툴이 아래를 보는 대기 자세(출발 구간 5개가 모두 되는 것을 경로 계산으로 확인)
+  // 0.16m 이탈의 관절 경로는 세 구간 모두 충돌 검사를 통과했다(측정 2026-11-16, scripts/make_paths.mjs measure).
+  start: { pos: [-0.16, -0.63, GRASP_Z + 0.05], dir: DOWN },
+  startArcs: [
+    { tag: 'cup-close-1', offset: [0.045, 0.08, 0.120], bulge: 0.035 },
+    { tag: 'cup-close-2', offset: [0.025, 0.11, 0.145], bulge: 0.045 },
+    { tag: 'cup-close-3', offset: [0.000, 0.14, 0.165], bulge: 0.055 },
+    { tag: 'middle-1', offset: [-0.060, 0.12, 0.140], bulge: 0.055 },
+    { tag: 'middle-2', offset: [-0.100, 0.16, 0.165], bulge: 0.065 },
+    { tag: 'middle-3', offset: [-0.130, 0.20, 0.185], bulge: 0.075 },
+    { tag: 'wide-1', offset: [-0.160, 0.16, 0.120], bulge: 0.075 },
+    { tag: 'wide-2', offset: [-0.210, 0.20, 0.145], bulge: 0.090 },
+    { tag: 'hand-wide-1', offset: [-0.180, 0.24, 0.200], bulge: 0.120 },
+    { tag: 'hand-wide-2', offset: [-0.280, 0.28, 0.260], bulge: 0.150 },
+    { tag: 'hand-wide-3', offset: [0.000, 0.24, 0.220], bulge: 0.140 },
+  ],
+  bowArcs: [
+    { tag: 'near-left-high', bow: -0.025, lift: 0.28, tilt: -0.06 },
+    { tag: 'near-center-high', bow: 0.020, lift: 0.30, tilt: 0.05 },
+    { tag: 'near-right-high', bow: 0.045, lift: 0.27, tilt: 0.08 },
+    { tag: 'away-soft', bow: 0.065, lift: 0.20, tilt: 0.10 },
+    { tag: 'away-middle', bow: 0.085, lift: 0.24, tilt: 0.13 },
+    { tag: 'away-wide', bow: 0.120, lift: 0.28, tilt: 0.17 },
+    { tag: 'left-low', bow: -0.07, lift: 0.15, tilt: -0.10 },
+    { tag: 'left-high', bow: -0.11, lift: 0.22, tilt: -0.16 },
+    { tag: 'center-low', bow: 0.035, lift: 0.14, tilt: 0.08 },
+    { tag: 'center-high', bow: 0.055, lift: 0.23, tilt: 0.12 },
+    { tag: 'right-low', bow: 0.10, lift: 0.16, tilt: 0.14 },
+    { tag: 'right-high', bow: 0.15, lift: 0.25, tilt: 0.20 },
+    // 2026-11-21 owner 의견('너무 유사한 경로들만 있으면 별로'): 한 묶음에 왼쪽·오른쪽으로 크게 도는 길, 앞에서 높이 올랐다 낮게 들어오는 길, 곧은 길이
+    // 함께 들어갈 수 있게 크게 다른 원호를 더한다(옆 bow ±0.18~0.30m, 끝은 낮게 lift2). 툴은 거의 곧게(tilt 0): 컵 기울기 상한(maxByGoal)과 맞춤
+    // 바깥 원호(2026-11-21, '너무 유사한 경로들만 있으면 별로'): 로봇 받침 반대쪽(bow < 0)으로 크게 돌아 경유점 길(받침 가까이 도는 길)과 위에서 봐도 확 다르게.
+    // 출발 옆 물컵(높이 0.13m)을 넘도록 앞쪽 제어점은 높이(lift), 목적지 쪽 제어점은 낮게(lift2) 두어 높이 올랐다 수직으로 떨어지는 모양을 피함
+    ...[-0.16, -0.22, -0.28, -0.36, -0.46].flatMap((bow) => [[0.20, 0.0], [0.28, 0.0], [0.40, 0.04], [0.50, 0.10]].map(([lift, lift2]) => ({ tag: `outer${bow} l${lift}/${lift2}`, bow, lift, lift2, tilt: 0 }))),
+    // 높은 원호(2026-11-22, owner 승인: 약 접시만 관절 되돌기 기준 완화 naturalByGoal): 앞에서 높이(~0.35m) 올랐다가 목적지 쪽 제어점을 탁자 아래로 두어 길게 비스듬히 내려옴
+    ...[-0.22, -0.28, -0.36, -0.46].flatMap((bow) => [[0.6, -0.06], [0.7, -0.08], [0.75, -0.10]].map(([lift, lift2]) => ({ tag: `high${bow} l${lift}/${lift2}`, bow, lift, lift2, tilt: 0 }))),
+    ...[[0.04, 0.04], [0.10, 0.06], [0.28, 0.0], [0.36, 0.02]].map(([lift, lift2]) => ({ tag: `direct l${lift}/${lift2}`, bow: 0, lift, lift2, tilt: 0 })),
+    ...[-0.12, 0.12].map((bow) => ({ tag: `high-early ${bow}`, bow, bow2: bow / 2, lift: 0.34, lift2: 0.0, tilt: 0 })),
+  ],
   // 이름은 화면 이름표(src/scene.js label: 64px 캔버스에 'bold 34px sans-serif')에 들어가는 길이로 줄이고 소개 글에서 풀어 쓴다.
   // 측정(headless Chromium measureText, 2026-10-21): 약1·약2 50px, 컵·손 31px, 안경 62px, p1·p2 40px, cup 60px, gls 49px, hnd 62px (원래 이름 '안경집' 93px, 'pill 1' 77px 는 잘림)
   goals: [
-    { id: 'P1', name: { ko: '약1', en: 'p1' }, pos: [0.27, -0.10, GRASP_Z], dir: DOWN, approach: LIFT },
-    { id: 'P2', name: { ko: '약2', en: 'p2' }, pos: [0.27, 0.05, GRASP_Z], dir: DOWN, approach: LIFT },
-    { id: 'CUP', name: { ko: '컵', en: 'cup' }, pos: [0.39, 0.08, GRASP_Z], dir: DOWN, approach: LIFT },
-    { id: 'GLS', name: { ko: '안경', en: 'gls' }, pos: [0.39, -0.12, GRASP_Z], dir: DOWN, approach: LIFT },
-    { id: 'HAND', name: { ko: '손', en: 'hnd' }, pos: r3(HANDOFF), dir: DOWN, approach: LIFT },
+    { id: 'MED', name: { ko: '약 접시', en: 'medicine dish' }, pos: [0.18, 0.12, GRASP_Z], dir: DOWN },
+    { id: 'WATER', name: { ko: '컵 받침', en: 'cup coaster' }, pos: [0.29, 0.10, GRASP_Z + 0.05], dir: DOWN, approach: LIFT },
   ],
-  deliver: 'HAND',   // 그리퍼는 물건을 하나만 잡으므로 물건마다 손으로 가져간다(출발 → 물건 → 손 → 물건 → … → 손). 참가자는 물건 순서만 고름
+  payloads: ['capsule', 'cup'],
+  // 병실 장면은 짧은 테이블 간 이동이므로, 전역 기본값의 높고 큰 우회호 대신
+  // 테이블 주변에서 컵을 피해 가는 낮고 짧은 호만 후보로 만든다.
+  plan: {
+    via_r: [0.20, 0.26, 0.32, 0.38, 0.44],
+    via_z: [0.14, 0.20, 0.26, 0.32, 0.40],
+    via_tilt_deg: [20, 40, 55],
+  },
   practice: 'shelf',
-  metrics: ['time_s', 'C4_head_cm', 'C4_head_approach_cms'],
-  demo: ['P1', 'HAND'],   // 소개 애니메이션: 약을 집어 손으로 가져가는 이 작업의 중심 동작
+  metrics: ['time_s', 'motion_cm', 'C4_object_clearance_cm'],
+  independentGoals: true,
+  // 카드 경로 모양(owner 제약 2026-11-21, scripts/make_paths.mjs arcShape): 옮기는 부분의 툴 끝 경로가 접선이 이어지는 원호 1~2개(이웃 방향 꺾임 15° 이하)
+  arcs: { max: 2, kink_deg: 15 },
+  // 컵 받침(물 컵)은 카드에서 컵을 25° 넘게 기울이지 않는다(owner 결정 2026-11-21: 35°·49° 카드는 자연스럽지 않음, scripts/make_paths.mjs maxByGoal).
+  // 측정 2026-11-21: 경유점 툴 기울기를 20° 만 두면(planByGoal) 원호·이유·25° 를 지키는 카드가 3장(묶음 1개)뿐이라 세 가중치를 구할 수 없었다.
+  // 경유점 기울기는 경로를 만드는 씨앗일 뿐(원호로 바꾸면 실제 기울기는 더 작아지기도 함)이라 격자는 그대로 두고 보이는 기울기로만 자른다
+  maxByGoal: { WATER: { tilt_deg: 25 } },
+  // 카드 경로 차이(owner 의견 2026-11-21 '너무 유사한 경로들만 있으면 별로'): 한 묶음의 두 경로는 한 점에서 17cm 이상, 위·옆 그림 중 한쪽에서 평균 8cm 이상 떨어짐
+  // (scripts/make_paths.mjs visualGap). 측정 2026-11-22: 약 접시(MED)는 받침(자기 충돌)·출발 옆 물컵·팔이 닿는 높이(원호 꼭대기 ~0.36m) 때문에
+  // 세 경로가 서로 20cm 이상인 묶음이 없음(관절 되돌기를 완화한 뒤 자연스러운 후보 70개 중 0개, 가장 큰 값 16.8~17.8cm). 17cm 는 이유 있는 3장 묶음이 남는 가장 큰 값
+  spatial: { max_cm: 17, view_cm: 8 },
+  // 끝 부분(owner 의견 2026-11-21): 목적지 위로 높이 올랐다가 거의 수직으로 떨어지지 않게. 옮기는 길 마지막 35% 는 끝점보다 20cm 넘게 높지 않고,
+  // 지나쳤다 돌아오지 않으며, 마지막 15% 의 내려오는 각도는 수평에서 30° 이하(scripts/make_paths.mjs approachShape)
+  // 약 접시(MED)는 목적지로 y 방향으로 들어와 옆 그림(x-z)에서 수직으로 떨어지는 것처럼 보이는 카드가 있어(owner 의견 2026-11-22) 옆 그림 각도도 45° 이하
+  approachShape: { tail: 0.35, rise_m: 0.20, descent_deg: 30, byGoal: { MED: { side_deg: 45 } } },
+  // 약 접시만 자연스러움의 관절 되돌기(back, rad) 0.8 → 1.25: 출발 옆 물컵·받침 때문에 길 폭이 좁아, 위로 높이 도는 길(관절이 올라갔다 내려옴)을 하나 더 쓰려고
+  // (owner 승인 2026-11-22. 측정: 높은 원호 high-0.36 l0.7 의 back 1.17, 나머지 기준은 그대로)
+  naturalByGoal: { MED: { back: 1.25 } },
+  metricsByGoal: {
+    MED: ['time_s', 'motion_cm', 'C4_object_clearance_cm'],
+    WATER: ['time_s', 'tilt_deg', 'C4_cup_acc'],
+  },
+  demo: ['start', 'MED'],   // 소개 애니메이션: 준비 테이블의 약을 환자 옆 약 접시로 옮김
   // 카메라: 물건 4곳이 12~20cm 간격이라 처음 시점(2m 거리)에서는 이름표가 겹쳤다(휴대폰 390px 화면 캡처로 확인). 탁자와 손·머리가 함께 보이는 1.4m 쯤으로 당김
   views: {
     back: { pos: [0.95, -0.85, 1.35], target: [0.2, 0.25, 0.1] },   // 로봇 팔이 물건→손 경로를 가리지 않게 높고 비스듬히(화면 비교 2026-11-07)

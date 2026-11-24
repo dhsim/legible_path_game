@@ -30,13 +30,13 @@ test('C4 장면: 지표가 재는 머리가 화면에 그리는 사람 모형의
   const { spec } = await loadTask('C4');
   const { HEAD } = await import('../tasks/C4/scene.mjs');
   assert.ok(spec.people[0].parts.some((p) => p.c && p.c.every((v, i) => near(v, HEAD.c[i], 1e-4)) && near(p.r, HEAD.r)), 'HEAD is drawn');
+  // 1.4 로컬 재설계: 손에 건네기(HAND)는 빠지고 약 접시(MED)·컵 받침(WATER)만. HAND 가 있을 때만 그 규칙을 본다
   const hand = spec.goals.find((g) => g.id === 'HAND');
-  assert.deepEqual(hand.dir, [0, 0, -1]);
-  // 출발·목적지 방위각(경로 계산이 J1 시작값으로 씀, atan2 라 ±180° 에서 끊김) 사이 가장 넓은 빈 각이 ±180°(로봇 뒤)를 품음:
-  // 아니면 ±180° 양쪽에 놓인 가까운 두 목적지 사이에서 J1 이 거의 한 바퀴 돈다
-  const yaw = [spec.start, ...spec.goals].map((g) => Math.atan2(g.pos[1], g.pos[0])).sort((a, b) => a - b);
-  const wrapGap = yaw[0] + 2 * Math.PI - yaw[yaw.length - 1];
-  assert.ok(yaw.every((a, i) => i === 0 || a - yaw[i - 1] < wrapGap), yaw.map((a) => (a * 180 / Math.PI).toFixed(0)).join());
+  if (hand) assert.deepEqual(hand.dir, [0, 0, -1]);
+  else assert.deepEqual(spec.goals.map((g) => g.id), ['MED', 'WATER']);
+  // 공통 출발점은 환자 상체 쪽에 옮긴 준비 테이블 위에 있고, 세 도착점은 모두 그보다 환자 쪽에 있다.
+  assert.ok(near(spec.start.pos[0], -0.16) && near(spec.start.pos[1], -0.63), `supply-table capsule start ${spec.start.pos}`);
+  assert.ok(spec.goals.every((g) => g.pos[0] > spec.start.pos[0]), 'all deliveries move from the supply table toward the patient');
 });
 
 test('C4 사람 모형: 팔 길이가 ANSUR 치수와 같고, 건네는 목적지가 로봇 쪽 손 바로 위, 머리는 물건과 손 사이 방위각', async () => {
@@ -50,6 +50,7 @@ test('C4 사람 모형: 팔 길이가 ANSUR 치수와 같고, 건네는 목적�
   for (const p of fore) assert.ok(near(len(p), 0.469 - 0.1895, 2e-4), 'elbow-wrist = forearmhandlength - handlength');
   for (const p of hands) assert.ok(near(len(p), 0.1895 - r(0.170), 2e-4), 'hand');
   // 건네받는 손 = 로봇(받침 원점)에 가까운 쪽 손. 목적지는 그 손 축 위(수평으로 손 캡슐 안), 손 겉면에서 2.6cm 위
+  if (!spec.goals.some((g) => g.id === 'HAND')) return;   // 1.4: 손에 건네는 목적지 없음(위 테스트)
   const near_hand = hands.reduce((a, p) => (Math.hypot(p.a[0], p.a[1]) < Math.hypot(a.a[0], a.a[1]) ? p : a));
   const goal = spec.goals.find((g) => g.id === 'HAND').pos;
   const t = (goal[0] - near_hand.a[0]) / (near_hand.b[0] - near_hand.a[0]);

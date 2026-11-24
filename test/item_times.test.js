@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createItemTimer, validateItemTimes, pickItemTimes, itemNames, timingCols, QUESTIONS } from '../lib/item_times.js';
 import { SHEET_SEGMENTS, MAX_TASKS, PRACTICE_TASK } from '../lib/config.js';
 import { SHEET_HEADERS, legsOf } from '../lib/validate.js';
+import { segmentCount, picksOf, taskStepCount, taskLegs } from '../lib/task_flow.js';
 
 const T = 1.79e12;
 const clock = () => { let t = T; return { now: () => t, tick: (ms) => { t += ms; } }; };
@@ -80,9 +81,14 @@ test('시트 열: 화면마다 ms, 시작, 끝. 질문마다 ms, 처음, 마지�
 // 등록된 작업 데이터(public/data/tasks/)와 맞춰 본다: 시트 열은 가장 많은 구간 수만큼, 확인 문제 질문은 연습 작업 카드의 지표 key
 const read = (f) => JSON.parse(readFileSync(new URL(`../public/data/tasks/${f}`, import.meta.url), 'utf8'));
 const datas = Object.fromEntries(read('index.json').tasks.map((t) => [t.id, read(t.file)]));
-test('시트의 작업당 구간 수가 등록된 작업의 가장 많은 구간 수와 같음(deliver 가 있으면 물건마다 두 구간)', () => {
-  const legs = (d) => legsOf(d.goals.map((g) => g.id).filter((id) => id !== d.deliver), d.deliver).length;
-  assert.equal(SHEET_SEGMENTS, Math.max(...Object.values(datas).map(legs)));
+test('시트의 작업당 구간 수가 등록된 작업의 가장 많은 구간 수와 같음(deliver 가 있으면 물건마다 두 구간, goalChoiceCount 가 있으면 그 수)', () => {
+  assert.equal(SHEET_SEGMENTS, Math.max(...Object.values(datas).map(segmentCount)));
+  // 구간 목록(lib/task_flow.js)도 같은 수: 출발점에서 따로 가는 작업(C1, C4)은 구간마다 'start' 에서 출발
+  for (const d of Object.values(datas)) {
+    const order = picksOf(d).slice(0, taskStepCount(d)), legs = taskLegs(d, order);
+    assert.equal(legs.length, segmentCount(d), d.id);
+    for (const [from, to] of legs) assert.ok(d.segments[`${from}>${to}`], `${d.id} ${from}>${to}`);
+  }
 });
 test('확인 문제 질문이 연습 작업 카드의 지표와 같음', () => {
   assert.deepEqual(QUESTIONS.check, datas[PRACTICE_TASK].metrics.map((m) => m.key));

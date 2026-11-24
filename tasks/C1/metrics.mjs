@@ -25,10 +25,10 @@ export default {
     better: 'desc', decimals: 0, minDiff: 1, total: 'min',
     compute: (c) => Math.min(...range(c).map((i) => { const q = c.personPoint(c.tip[i]); return q ? norm(sub(q, c.tip[i])) : Infinity; })) * 100,
     text: {
-      ko: { note: '칼끝–몸 최소 거리: 옮기는 동안 칼끝과 사람 몸(모형) 사이 가장 짧은 거리.', ask: '칼끝–몸 최소 거리가 가장 큰 경로는?', best: '칼끝이 몸에서 가장 먼 길', bar: '칼끝 거리',
+      ko: { note: '', ask: '칼끝–몸 최소 거리가 가장 큰 경로는?', best: '칼끝이 몸에서 가장 먼 길', bar: '칼끝 거리',
         type: '칼끝 거리형', line: '이번에는 칼끝이 몸에서 멀리 지나는 경로를 자주 골랐어요', title: '날을 멀리 두는 조력자',
         about: ['카드 숫자 가운데 칼끝–몸 최소 거리가 큰 쪽을 고른 정도가 가장 컸어요.', '이 점수는 구간마다 고른 카드가 칼끝–몸 최소 거리에서 몇 등이었는지를 평균한 값이에요. 화면의 거리가 멀다고 실제로 더 안전하다는 뜻은 아니에요.'] },
-      en: { note: 'Min. knife tip to body: the shortest distance between the knife tip and the person\'s body (model) while moving.', ask: 'Which route has the largest min. knife tip to body distance?', best: 'the route that keeps the knife tip farthest from the body', bar: 'Tip distance',
+      en: { note: '', ask: 'Which route has the largest min. knife tip to body distance?', best: 'the route that keeps the knife tip farthest from the body', bar: 'Tip distance',
         type: 'Tip distance first', line: 'This time, you often chose routes that keep the knife tip away from the body.', title: 'The Blade-Aware Helper',
         about: ['Of the card numbers, you leaned most toward a larger minimum distance between the knife tip and the body.', 'This score averages how your chosen card ranked on min. knife tip to body distance in each segment. A larger distance on screen does not mean the route is actually safer.'] },
     },
@@ -36,14 +36,14 @@ export default {
   // 옮기는 동안 칼끝이 가장 가까운 사람 겉면 점 쪽으로 다가가는 속도 성분의 최댓값(멀어지면 0), cm/s. 계산은 lib/metrics.js approach_cms 와 같고(툴 끝 = 칼끝) 글만 칼에 맞춤.
   // ref: Campomaggiore et al. 2019, ICINCO pp.78-87, eq.(10) v_R = ṗ_Rᵀ (p_H − p_R)/‖p_H − p_R‖, https://www.scitepress.org/Papers/2019/78387/78387.pdf
   C1_tip_approach_cms: {
-    key: 'C1_tip_approach_cms', label: { ko: '칼끝 접근 최고 속도', en: 'Peak knife-tip speed toward person' }, unit: { ko: 'cm/s', en: 'cm/s' },
+    key: 'C1_tip_approach_cms', label: { ko: '최고속도', en: 'Peak knife-tip speed toward person' }, unit: { ko: 'cm/s', en: 'cm/s' },
     better: 'asc', decimals: 0, minDiff: 1, total: 'max',   // minDiff: 보이는 가장 작은 차이(C1_blade_cm 과 같은 이유)
     compute: (c) => METRICS.approach_cms.compute(c),
     text: {
-      ko: { note: '칼끝 접근 최고 속도: 옮기는 동안 칼끝이 가장 가까운 사람 몸 쪽으로 다가가는 속도 중 가장 빠른 값(멀어질 때는 0).', ask: '칼끝 접근 최고 속도가 가장 작은 경로는?', best: '칼끝이 사람 쪽으로 가장 천천히 다가가는 길', bar: '칼끝 느린 접근',
+      ko: { note: '', ask: '최고속도가 가장 작은 경로는?', best: '칼끝이 사람 쪽으로 가장 천천히 다가가는 길', bar: '칼끝 느린 접근',
         type: '칼끝 천천히형', line: '이번에는 칼끝이 사람 쪽으로 천천히 다가가는 경로를 자주 골랐어요', title: '칼끝을 천천히 내미는 조력자',
-        about: ['카드 숫자 가운데 칼끝 접근 최고 속도가 작은 쪽을 고른 정도가 가장 컸어요.', '이 점수는 구간마다 고른 카드가 칼끝 접근 최고 속도에서 몇 등이었는지를 평균한 값이에요.'] },
-      en: { note: 'Peak knife-tip speed toward person: the fastest speed at which the knife tip moves toward the nearest part of the person while moving (0 when moving away).', ask: 'Which route has the lowest peak knife-tip speed toward the person?', best: 'the route whose knife tip approaches the person most slowly', bar: 'Slow tip approach',
+        about: ['카드 숫자 가운데 최고속도가 작은 쪽을 고른 정도가 가장 컸어요.', '이 점수는 구간마다 고른 카드가 최고속도에서 몇 등이었는지를 평균한 값이에요.'] },
+      en: { note: '', ask: 'Which route has the lowest peak knife-tip speed toward the person?', best: 'the route whose knife tip approaches the person most slowly', bar: 'Slow tip approach',
         type: 'Slow knife tip', line: 'This time, you often chose routes whose knife tip approaches the person slowly.', title: 'The Gentle Blade Handler',
         about: ['Of the card numbers, you leaned most toward a lower peak knife-tip speed toward the person.', 'This score averages how your chosen card ranked on peak knife-tip speed toward the person in each segment.'] },
     },

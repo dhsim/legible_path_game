@@ -16,7 +16,9 @@ test('일시정지 버튼은 참가자가 시작한 재생(playing)과 일시정
 test('작업 소개의 반복 시연과 결과 화면의 첫 재생은 일시정지할 수 없는 자동 재생', () => {
   const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   const scene = fs.readFileSync(new URL('../src/scene.js', import.meta.url), 'utf8');
-  assert.match(main, /v\.play\(demo, [^\n]*, 1, false\)/);
+  // 1.4(로컬 재설계): 작업 소개는 반복 시연 대신 출발·도착 표시만 한다. 시연을 다시 넣으면 자동 재생(pausable=false)이어야 함
+  if (/v\.play\(demo\b/.test(main)) assert.match(main, /v\.play\(demo, [^\n]*, 1, false\)/);
+  else assert.match(main, /v\.showEndpoints\(demo\.q\[0\]/);
   assert.match(main, /replay\(S\.tasks\[S\.tasks\.length - 1\], true\)/);
   assert.match(main, /REPLAY_SPEED, !auto\)/);
   assert.match(scene, /pausable \? 'playing' : 'auto'/);

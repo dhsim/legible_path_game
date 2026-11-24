@@ -9,10 +9,32 @@ const DIR = new URL('../public/data/tasks/', import.meta.url);
 const datas = JSON.parse(readFileSync(new URL('index.json', DIR), 'utf8')).tasks.map((t) => JSON.parse(readFileSync(new URL(t.file, DIR), 'utf8')));
 const all = datas.flatMap((d) => [...Object.values(d.segments).flatMap((s) => s.cards), ...(d.practice ? d.practice.cards : []), ...(d.demo ? [{ id: `${d.id}:demo`, ...d.demo }] : [])]);
 
+// 화면 재생(src/scene.js profile·play)과 같은 계산: lib/timing.js 시간 배분, 카드에 playback_dense_t 가 있으면 그 시각(C1 직진 카드: 옮기는 부분만
+// route_shape.movement_time_scale 배로 빨리, 손목 돌리기는 그대로 — scripts/build_c1_two_styles.mjs), playback_duration_s 가 있으면 그 길이로 늘이거나 줄임
+const playbackT = (c) => {
+  const p = timeProfile(c.q), dense = c.playback_dense_t?.length === p.denseT.length ? c.playback_dense_t : p.denseT;
+  const k = Number.isFinite(c.playback_duration_s) && c.playback_duration_s > 0 ? c.playback_duration_s / dense.at(-1) : 1;
+  return p.at.map((i) => dense[i] * k);
+};
 test('재생 시각은 저장된 시각 t 와 같음(카드의 이동 시간과 화면 재생이 같은 계산)', () => {
-  for (const c of all) {
-    const { t } = timeProfile(c.q);
-    assert.ok(t.every((v, i) => Math.abs(v - c.t[i]) < 0.002), c.id);
+  for (const c of all) assert.ok(playbackT(c).every((v, i) => Math.abs(v - c.t[i]) < 0.002), c.id);
+});
+
+test('C1 직진 카드의 빠른 재생은 문서화된 모양만: 옮기는 부분은 기본 시간 배분의 한 배율, 손목 돌리기 길이는 그대로, 시각은 늘어나기만', () => {
+  const special = all.filter((c) => c.playback_dense_t);
+  assert.ok(special.length > 0);
+  for (const c of special) {
+    const p = timeProfile(c.q), d = c.playback_dense_t, rs = c.route_shape;
+    assert.equal(d.length, p.denseT.length, c.id);
+    assert.ok(d.every((v, i) => i === 0 ? v === 0 : v >= d[i - 1]), c.id);
+    if (!rs) continue;   // 소개 경로(demo)는 G3 직진 카드와 같은 시각
+    assert.equal(rs.kind, 'straight-then-wrist-turn', c.id);
+    const join = p.at[rs.arrival_index], r = d[join] / p.denseT[join];
+    for (let i = 1; i <= join; i++) assert.ok(Math.abs(d[i] / p.denseT[i] - r) < 1e-6, `${c.id} move part is one uniform scale`);
+    assert.ok(Math.abs(d.at(-1) - d[join] - rs.wrist_duration_s) < 1e-6, `${c.id} wrist duration kept`);
+    assert.ok(Math.abs(d.at(-1) - c.playback_duration_s) < 1e-6, c.id);
+    // 빨라진 재생에서도 관절 속도는 한계 안
+    for (let k = 1; k < p.dense.length; k++) if (d[k] > d[k - 1]) assert.ok(p.dense[k].every((x, j) => Math.abs(x - p.dense[k - 1][j]) / (d[k] - d[k - 1]) <= VEL[j] * (1 + 1e-6)), `${c.id} joint speed`);
   }
 });
 

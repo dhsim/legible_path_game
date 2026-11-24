@@ -27,6 +27,20 @@
 //                 id 는 'start', 'practice' 가 아닌 글자. name 은 화면 이름표(영어는 카드 이름 A/B/C 와 겹치지 않게)
 //   deliver       (선택) 목적지 id 하나. 있으면 참가자는 나머지 목적지(물건)의 순서만 고르고, 로봇은 물건을 하나 집을 때마다 이 목적지로 가져간다
 //                 (출발 → 물건 → deliver → 물건 → … → deliver, 물건 → deliver 구간도 경로 카드를 고름). 없으면 목적지 5곳을 한 번씩 고름
+//   goalChoiceCount  (선택) 참가자가 고르는 목적지 수(C1: 4곳 중 1곳). 없으면 목적지를 모두 고름
+//   independentGoals (선택) true 면 목적지마다 출발점에서 따로 감(구간 'start>목적지' 만 만듦: C1, C4). 목적지를 모두 들르면 순서는 정의 순서(lib/task_flow.js)
+//   metricsByGoal    (선택) 목적지마다 카드 숫자가 다를 때 { 목적지 id: [지표 key 3개] } (C4: 약 접시 MED, 컵 받침 WATER). 분석은 작업·목적지 단위로 나눔(scripts/analyze.py)
+//   arcs             (선택) { max, kink_deg }: 카드 경로의 툴 끝이 접선이 이어지는 원호 max 개 이하, 꺾임 kink_deg 이하(C4, scripts/make_paths.mjs arcShape)
+//   planByGoal       (선택) { 목적지 id: plan 일부 }: 그 목적지로 가는 구간만 경유점 격자를 바꿈(C4 컵 받침: 툴 기울기 20° 만)
+//   maxByGoal        (선택) { 목적지 id: { 지표 key: 상한 } }: 보이는 값이 상한을 넘는 후보는 카드가 될 수 없음(C4 컵 받침 tilt_deg 25)
+//   spatial          (선택) { max_cm, view_cm }: 한 묶음의 두 카드 경로는 툴 끝이 한 점에서 max_cm 이상, 위(x-y)·옆(x-z) 그림 중 한쪽에서 평균 view_cm 이상 떨어짐
+//                    (없으면 minApart. scripts/make_paths.mjs visualGap)
+//   approachShape    (선택) { tail, rise_m, descent_deg }: 옮기는 길 마지막 tail 비율에서 툴 끝이 끝점보다 rise_m 넘게 높지 않고, 지나쳤다 돌아오지 않으며,
+//                    마지막 15% 의 내려오는 각도가 descent_deg 이하(목적지 위로 솟았다 수직으로 떨어지는 카드 막기. approachShape)
+//   bowArcs[].bow2·lift2 (선택) 뒤쪽 제어점의 옆·위 거리(없으면 bow·lift)
+//   spatial.byGoal   (선택) { 목적지 id: { max_cm, view_cm } }: 그 목적지 구간만 경로 차이 기준을 바꿈
+//   approachShape.byGoal (선택) { 목적지 id: { side_deg 등 } }: side_deg = 옆 그림(x-z)에 비친 마지막 15% 의 내려오는 각도 상한
+//   naturalByGoal    (선택) { 목적지 id: { back 등 } }: 그 목적지 구간만 자연스러움 기준을 바꿈(C4 약 접시: 관절 되돌기 back 1.25 rad)
 //   practice      'shelf' (모든 작업이 shelf 의 연습 한 화면을 함께 씀. shelf 만 { from, to } 를 가짐)
 //   metrics       정확히 3개, 첫 번째는 'time_s'(작업끼리 시간 가중치를 비교). lib/metrics.js 의 key 나 이 작업 metrics.mjs 의 key
 //   demo          ['start' | 목적지 id, 목적지 id]: 소개 화면에서 반복 재생할 구간(관절 보간 경로, 안 되면 처음 되는 후보)
@@ -39,6 +53,7 @@ export const TASKS = {
   shelf: () => import('./shelf/scene.mjs'),
   C1: () => import('./C1/scene.mjs'),
   C4: () => import('./C4/scene.mjs'),
+  E1: () => import('./E1/scene.mjs'),
 };
 
 // 작업 정의와 작업 전용 지표를 읽는다. 없는 id 면 오류

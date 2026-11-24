@@ -4,6 +4,71 @@ import { validateSubmission, pickSubmission, orderTasks } from '../lib/validate.
 import { STUDY_TASKS } from '../lib/config.js';
 
 const T = 1.79e12;
+test('사전 확인·근접 놀람 문항을 포함한 6문항은 누락 없이 저장한다',()=>{
+  const p=good();p.robot_trust={instrument:'task-expectations-v2',re_01:4,re_02:3,re_03:2,re_04:5,re_05:4,re_06:2,t_shown:T-9900,t_submit:T-9500};delete p.ati;delete p.ptt;
+  assert.deepEqual(validateSubmission(p,datas),[]);assert.deepEqual(pickSubmission(p).robot_trust,p.robot_trust);
+  delete p.robot_trust.re_06;assert.ok(validateSubmission(p,datas).includes('robot_trust invalid'));
+});
+test('독립 사전 기대 4문항은 버전을 보존하고 무응답을 거부한다',()=>{
+  const p=good();p.robot_trust={instrument:'task-expectations-v1',re_01:4,re_02:3,re_03:2,re_04:5,t_shown:T-9900,t_submit:T-9500};delete p.ati;delete p.ptt;
+  assert.deepEqual(validateSubmission(p,datas),[]);assert.deepEqual(pickSubmission(p).robot_trust,p.robot_trust);
+  p.robot_trust.re_01=null;assert.ok(validateSubmission(p,datas).includes('robot_trust invalid'));
+});
+test('기타 서술 응답을 검사하고 제출 데이터에 보존한다',()=>{
+  const p=good();p.major='전공 없음·기타';p.major_other='  디자인  ';p.academic_status='기타';p.academic_other='연구원';
+  p.survey.route_reviews=p.tasks.flatMap(t=>t.segments.map((s,i)=>({task_id:t.task_id,segment_index:i,from:s.from,to:s.to,chosen:s.chosen,path_reason_ranking:['기타'],other_reason:'  편안한 움직임  ',look_at:p.survey.look_at,t_shown:T+50000,t_submit:T+51000})));
+  assert.deepEqual(validateSubmission(p,datas),[]);
+  const saved=pickSubmission(p);assert.equal(saved.major_other,'디자인');assert.equal(saved.academic_other,'연구원');assert.equal(saved.survey.route_reviews[0].other_reason,'편안한 움직임');
+  p.major_other='x'.repeat(101);assert.ok(validateSubmission(p,datas).includes('major_other invalid'));
+  p.major_other='';p.survey.route_reviews[0].other_reason=7;assert.ok(validateSubmission(p,datas).includes('survey.route_reviews invalid'));
+});
+test('직접 고른 1~5 순위의 숫자는 유지하고 중복 순위는 거부한다',()=>{
+  const p=good();p.survey.route_reviews=p.tasks.flatMap(t=>t.segments.map((s,i)=>({task_id:t.task_id,segment_index:i,from:s.from,to:s.to,chosen:s.chosen,path_reason_ranking:['time_s'],reason_ranks:{time_s:5},look_at:p.survey.look_at,t_shown:T+50000,t_submit:T+51000})));
+  assert.deepEqual(validateSubmission(p,datas),[]);
+  assert.equal(pickSubmission(p).survey.route_reviews[0].reason_ranks.time_s,5);
+  const r=p.survey.route_reviews[0];r.path_reason_ranking=['time_s','기타'];r.reason_ranks={time_s:1,'기타':1};
+  assert.ok(validateSubmission(p,datas).includes('survey.route_reviews invalid'));
+  r.reason_ranks={time_s:2,'기타':5};assert.deepEqual(validateSubmission(p,datas),[]);
+  r.reason_ranks.time_s=6;assert.ok(validateSubmission(p,datas).includes('survey.route_reviews invalid'));
+});
+test('한 번 전달하는 작업은 후보 중 한 목적지만 선택하고 종료한다',()=>{
+  const data=structuredClone(datas);data[TA].goalChoiceCount=1;
+  const p=good();p.tasks[0].order=p.tasks[0].order.slice(0,1);p.tasks[0].segments=p.tasks[0].segments.slice(0,1);
+  p.item_times=p.item_times.filter(t=>!['task1_goal_2','task1_route_2'].includes(t.item));
+  assert.deepEqual(validateSubmission(p,data),[]);
+  assert.ok(validateSubmission(good(),data).some(e=>e.includes('order must visit every goal once')));
+  p.tasks[0].order=['not-a-goal'];assert.ok(validateSubmission(p,data).some(e=>e.includes('order must visit every goal once')));
+});
+test('회고 답변은 실제 선택 경로와 연결하고 누락·중복·다른 경로의 답변을 거부한다',()=>{
+  const p=good();
+  p.survey.route_reviews=p.tasks.flatMap(t=>t.segments.map((s,i)=>({task_id:t.task_id,segment_index:i,from:s.from,to:s.to,chosen:s.chosen,path_reason_ranking:['time_s'],look_at:p.survey.look_at,t_shown:T+50000,t_submit:T+51000})));
+  assert.deepEqual(validateSubmission(p,datas),[]);
+  assert.deepEqual(pickSubmission(p).survey.route_reviews,p.survey.route_reviews);
+  const original=structuredClone(p.survey.route_reviews);
+  for(const answers of [original.slice(1),[...original,original[0]],original.map((r,i)=>i? r:{...r,chosen:'wrong-card'}),original.map((r,i)=>i?r:{...r,path_reason_ranking:['clearance_cm']}),original.map((r,i)=>i?r:{...r,t_submit:T})]){
+    p.survey.route_reviews=answers;
+    assert.ok(validateSubmission(p,datas).includes('survey.route_reviews invalid'));
+  }
+});
+test('경로 선택 기준은 최대 5순위까지 순서를 보존해 저장한다', () => {
+  const p=good();p.survey.path_reason='time_s';
+  p.survey.path_reason_ranking=['time_s','approach_cms','tilt_deg','자연스러워 보여서','기타'];
+  assert.deepEqual(validateSubmission(p,datas),[]);
+  assert.deepEqual(pickSubmission(p).survey.path_reason_ranking,p.survey.path_reason_ranking);
+  for(const ranking of [[],['time_s','time_s'],['time_s','unknown'],['tilt_deg','time_s'],['time_s','답하지 않음'],['time_s','기준 없음'],['time_s','approach_cms','tilt_deg','자연스러워 보여서','기타','motion_cm'],null]){
+    p.survey.path_reason_ranking=ranking;
+    assert.ok(validateSubmission(p,datas).includes('survey.path_reason_ranking invalid'),JSON.stringify(ranking));
+  }
+  p.survey.path_reason='답하지 않음';p.survey.path_reason_ranking=['답하지 않음'];
+  assert.deepEqual(validateSubmission(p,datas),[]);
+});
+test('목적지 선택을 묻지 않은 마지막 설문은 null로 저장하고 누락 응답과 구분한다', () => {
+  const p = good(); p.survey.order_reason = null;
+  assert.deepEqual(validateSubmission(p, datas), []);
+  assert.equal(pickSubmission(p).survey.order_reason, null);
+  p.survey.order_reason = undefined;
+  assert.ok(validateSubmission(p, datas).includes('survey.order_reason invalid'));
+});
 const [TA, TB] = STUDY_TASKS;
 // 작업 데이터(가짜): 구간마다 카드 후보(cards)와 카드 묶음 버전(sets). 화면은 묶음 하나를 골라 보여 주고 set_index 를 남긴다.
 const entry = (key, names) => ({ cards: names.map((n) => ({ id: `${key}:${n}` })), sets: [[`${key}:${names[0]}`, `${key}:${names[1]}`], [`${key}:${names[0]}`, `${key}:${names[2]}`]] });
@@ -60,6 +125,18 @@ const good = () => withTimes({
 const has = (p, s) => validateSubmission(p, datas).some((m) => m.includes(s));
 
 test('정상 응답은 통과', () => assert.deepEqual(validateSubmission(good(), datas), []));
+
+test('복구한 로봇 성향 6문항: 기존 ATI 없이 검사·저장이 가능하고 누락된 문항은 거부', () => {
+  const p=good();
+  p.robot_trust={rt_01:4,rt_02:2,rt_03:5,rt_04:4,rt_05:3,rt_06:null,t_shown:T-9900,t_submit:T-9500};
+  delete p.ati;delete p.ptt;
+  assert.deepEqual(validateSubmission(p,datas),[]);
+  const saved=pickSubmission(p);
+  assert.deepEqual(saved.robot_trust,p.robot_trust);
+  assert.equal('ati' in saved,false);
+  delete p.robot_trust.rt_06;
+  assert.ok(has(p,'robot_trust invalid'));
+});
 
 test('보여 주지 않은 후보를 고르면 거부', () => {
   const p = good(); p.tasks[0].segments[0].chosen = 'start>G1:inside';
@@ -333,4 +410,41 @@ test('deliver 작업: deliver 를 고른 순서, deliver 구간을 건너뛴 구
   assert.ok(dHas(q, 'task 1 segment 2 goal events invalid'));   // 물건을 고르는 화면에서 deliver 를 누른 기록은 남을 수 없음(화면이 막음)
   const r = deliverCase(); r.tasks[1].segments[3].t_goal_commit += 1;
   assert.ok(dHas(r, 'task 1 segment 3 goal events invalid'));   // 고르는 화면이 없으므로 두 시각이 같아야 함
+});
+
+// 1.4 로컬 재설계: 목적지마다 출발점에서 따로 가는 작업(구간 데이터가 'start>' 만). C4 처럼 목적지를 모두 들르면 순서가 정해져 있고(정의 순서)
+// 목적지 정하기 화면이 없다(goal_events 가 비고 시각 둘이 같음). C1 처럼 goalChoiceCount 가 있으면 그 수만큼 고른다(정하기 화면 있음)
+function independentData(id, metrics) {
+  const d = taskData(id, metrics); d.segments = {};
+  for (const b of ['G1', 'G2']) d.segments[`start>${b}`] = entry(`start>${b}`, ['direct', 'over', 'under']);
+  return d;
+}
+const iDatas = { ...datas, [TB]: independentData(TB, datas[TB].metrics) };
+const fixedLeg = (i, to, t0) => ({ index: i, from: 'start', to, t_goal_shown: t0 - 100, t_goal_commit: t0 - 100, goal_view_changes: 0, goal_hidden_ms: 0, goal_events: [],
+  ...choice(`start>${to}:direct`, `start>${to}:over`, `start>${to}:over`, t0) });
+function fixedCase(order = ['G1', 'G2']) {
+  const p = good(), t0 = T + 12000;
+  p.tasks[1].order = order; p.tasks[1].segments = order.map((to, i) => fixedLeg(i, to, t0 + i * 4000));
+  return withTimes(p);
+}
+test('출발점에서 따로 가는 작업(C4): 정해진 순서로 구간마다 출발점에서 가고, 목적지 정하기 기록 없이 통과', () => {
+  assert.deepEqual(validateSubmission(fixedCase(), iDatas), []);
+  assert.ok(!fixedCase().item_times.some((x) => x.item.startsWith('task2_goal_')));
+});
+test('출발점에서 따로 가는 작업(C4): 순서를 바꾸거나, 앞 목적지에서 출발하거나, 정하기 기록이 있으면 거부', () => {
+  const iHas = (p, s) => validateSubmission(p, iDatas).some((m) => m.includes(s));
+  assert.ok(iHas(fixedCase(['G2', 'G1']), 'order must visit every goal once'));
+  const p = fixedCase(); p.tasks[1].segments[1].from = 'G1';
+  assert.ok(iHas(p, 'task 1 segment 1 endpoints do not follow order'));
+  const q = fixedCase(); q.tasks[1].segments[0].goal_events = [{ to: 'G1', t: q.tasks[1].segments[0].t_goal_shown }];
+  assert.ok(iHas(q, 'task 1 segment 0 goal events invalid'));
+});
+test('출발점에서 따로 가는 작업 중 goalChoiceCount 가 있는 작업(C1): 한 곳을 골라 출발점에서 가고, 정하기 기록이 필요', () => {
+  const d = { ...iDatas, [TB]: { ...iDatas[TB], goalChoiceCount: 1 } };
+  const p = good(), t0 = T + 12000;
+  p.tasks[1].order = ['G2'];
+  p.tasks[1].segments = [{ ...fixedLeg(0, 'G2', t0), t_goal_commit: t0 - 50, goal_events: [{ to: 'G1', t: t0 - 90 }, { to: 'G2', t: t0 - 60 }] }];
+  assert.deepEqual(validateSubmission(withTimes(p), d), []);
+  p.tasks[1].segments[0].goal_events = [];
+  assert.ok(validateSubmission(withTimes(p), d).some((m) => m.includes('goal events invalid')));
 });

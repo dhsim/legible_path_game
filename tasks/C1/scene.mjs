@@ -68,25 +68,227 @@ const H0 = GRIP_TOP - PAD, H1 = H0 + HANDLE, TIP = H1 + BLADE;   // 손잡이 �
 const FINGER = 0.0383 / 2;                                     // 손가락 두께(m)
 const R_BLADE = 0.011;                                          // 칼날·손잡이 충돌 구 반지름: 날 높이의 반(1.05cm)을 덮음
 export const TOOL = {
-  tcp: TIP,
-  shapes: [
-    { type: 'cylinder', r: 0.0375, z0: 0, z1: 0.036, color: '#4a4f57' },                      // 그리퍼 받침 Ø75 × 36.3mm
-    { type: 'box', size: [0.126, 0.04, 0.07], at: [0, 0, 0.071], color: '#5b616b' },          // 몸체·링크(닫힘 폭 126.4mm, 깊이는 옆 그림 손가락부 35mm 를 cm 로 올림)
-    // 손가락 둘이 손잡이를 양쪽에서 쥠: 두께는 닫힘 폭 38.3mm 의 반(두 손가락이 맞닿은 폭), 폭은 패드 폭 22mm
-    ...[-1, 1].map((s) => ({ type: 'box', size: [FINGER, 0.022, GRIP_TOP - 0.106], at: [s * (BLADE_H / 2 + FINGER / 2), 0, (0.106 + GRIP_TOP) / 2], color: '#3a3f47' })),
-    { type: 'cylinder', r: BLADE_H / 2, z0: H0, z1: H1, color: '#a8784a' },                   // 손잡이(나무)
-    { type: 'box', size: [0.002, BLADE_H, BLADE], at: [0, 0, H1 + BLADE / 2], color: '#c9ced6' },   // 날(두께 1mm 를 화면에 보이게 2mm 로)
+  "tcp": 0.163,
+  "path_tcp": 0.163,
+  "metric_tip": [
+    0.158,
+    0,
+    0.163
   ],
-  spheres: [
-    [0, 0, 0.03, 0.045], [-0.04, 0, 0.071, 0.04], [0, 0, 0.071, 0.04], [0.04, 0, 0.071, 0.04],    // 받침·몸체
-    [0, 0, 0.12, 0.022], [0, 0, 0.15, 0.022],                                                      // 손가락
-    ...[0.175, 0.195, 0.215, 0.235].map((z) => [0, 0, z, R_BLADE]),                              // 드러난 손잡이
-    ...[0, 1, 2, 3, 4, 5].map((k) => [0, 0, TIP - R_BLADE + 0.001 - 0.02 * (5 - k), R_BLADE]),    // 날(2cm 간격, 끝 구가 칼끝을 덮음)
+  "metric_axis": [
+    1,
+    0,
+    0
   ],
+  "table_margin": 0.0005,
+  "shapes": [
+    {
+      "type": "cylinder",
+      "r": 0.0375,
+      "z0": 0,
+      "z1": 0.036,
+      "color": "#4a4f57"
+    },
+    {
+      "type": "box",
+      "size": [
+        0.126,
+        0.04,
+        0.07
+      ],
+      "at": [
+        0,
+        0,
+        0.071
+      ],
+      "color": "#5b616b"
+    },
+    {
+      "type": "box",
+      "size": [
+        0.01915,
+        0.022,
+        0.05700000000000001
+      ],
+      "at": [
+        -0.020075000000000003,
+        0,
+        0.1345
+      ],
+      "color": "#3a3f47"
+    },
+    {
+      "type": "box",
+      "size": [
+        0.01915,
+        0.022,
+        0.05700000000000001
+      ],
+      "at": [
+        0.020075000000000003,
+        0,
+        0.1345
+      ],
+      "color": "#3a3f47"
+    },
+    {
+      "type": "box",
+      "size": [
+        0.112,
+        0.021,
+        0.021
+      ],
+      "at": [
+        -0.018,
+        0,
+        0.163
+      ],
+      "color": "#a8784a"
+    },
+    {
+      "type": "box",
+      "size": [
+        0.12,
+        0.021,
+        0.002
+      ],
+      "at": [
+        0.098,
+        0,
+        0.163
+      ],
+      "color": "#c9ced6"
+    }
+  ],
+  "spheres": [
+    [
+      0,
+      0,
+      0.03,
+      0.045
+    ],
+    [
+      -0.04,
+      0,
+      0.071,
+      0.04
+    ],
+    [
+      0,
+      0,
+      0.071,
+      0.04
+    ],
+    [
+      0.04,
+      0,
+      0.071,
+      0.04
+    ],
+    [
+      0,
+      0,
+      0.12,
+      0.022
+    ],
+    [
+      0,
+      0,
+      0.15,
+      0.022
+    ],
+    [
+      -0.064,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      -0.044,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      -0.024,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      -0.004,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.016,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.036,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.056,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.076,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.096,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.116,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.136,
+      0,
+      0.163,
+      0.011
+    ],
+    [
+      0.156,
+      0,
+      0.163,
+      0.011
+    ],
+    // 2026-11-21: 그린 툴(손가락·그리퍼 몸통 모서리·손잡이 구 사이)이 충돌 구 밖으로 MARGIN 넘게 나오던 것(최대 1.3cm, test/tasks.test.js)을 덮는 구
+    [-0.02, 0, 0.118, 0.02],
+    [0.02, 0, 0.118, 0.02],
+    [-0.02, 0, 0.146, 0.02],
+    [0.02, 0, 0.146, 0.02],
+    [-0.05, 0, 0.05, 0.025],
+    [0.05, 0, 0.05, 0.025],
+    [-0.05, 0, 0.092, 0.025],
+    [0.05, 0, 0.092, 0.025],
+    [-0.07, 0, 0.163, 0.011],
+    [-0.054, 0, 0.163, 0.011],
+    [-0.034, 0, 0.163, 0.011],
+    [-0.014, 0, 0.163, 0.011],
+    [0.006, 0, 0.163, 0.011],
+    [0.026, 0, 0.163, 0.011]
+  ]
 };
 
-// ---- 건네는 곳 다섯 군데 ----
-// 모두 x = D/2(가운데), 칼끝 높이 같음. y 는 왼손 앞(−yArm)부터 오른손 앞(+yArm)까지 같은 간격(yArm/2 = 9.4cm, MIN_SPATIAL 6cm 보다 넓음).
+// ---- 건네는 곳 아홉 군데: 같은 높이의 3×3 격자 ----
+// 손 쪽 줄(H)을 유지하고 로봇 쪽으로 넓힌 격자. 앞뒤 13.5cm, 좌우 12cm 간격.
 // 받는 사람이 어느 손으로든 몸을 움직이지 않고 닿는다(손잡이 가운데가 가까운 쪽 어깨에서 팔 편 길이 armToWrist 안, test/task_C1.test.js 가 검사).
 // ref: Cakmak et al. 2011 §II-B ('the human should not need to move in order to take the object'), CCOHS 위 문서 ('within arm's reach')
 // 좌우로 손 앞까지만 두는 이유: 경유점 툴 방향은 받침에서 바깥쪽(scripts/make_paths.mjs radial)이라, 받침에서 본 사람 몸 폭(±15°, 위팔 바깥 y 0.24m / x 0.9m) 밖
@@ -97,11 +299,16 @@ export const TOOL = {
 // 칼끝은 아래를 향한다: 칼끝을 받는 사람에게서 돌리고 손잡이를 내미는 것이 안전하고 사회적으로도 받아들여진다.
 // ref: Ortenzi et al. 2021 (위) §V Safety ('pointing the tip of a knife away', 'handing over a knife by offering its handle ... more acceptable than thrusting a blade')
 // 넣고 빼는 공통 직선 10cm(툴 축 = 연직): Cakmak et al. 2011 §III-C 의 로봇이 놓은 뒤 물러나는 거리('moves the end-effector 10cm toward itself')
-export const HAND_X = D / 2, TIP_Z = 0.03, APPROACH = 0.10;
+export const HAND_X = D / 2, TIP_Z = 0.012, APPROACH = 0;
 // 받는 사람이 쥘 손잡이 가운데(건넬 때 툴 축이 연직 아래이므로 칼끝 위로 BLADE + 드러난 손잡이의 반)
-export const GRASP_Z = TIP_Z + BLADE + (H1 - GRIP_TOP) / 2;
-const SPOTS = [-2, -1, 0, 1, 2].map((k) => (k * yArm) / 2);   // 사람이 보기에 오른쪽(+y)으로 갈수록 뒤 번호
-const NAMES = { ko: ['가', '나', '다', '라', '마'], en: ['a', 'b', 'c', 'd', 'e'] };   // 영어는 카드 이름(A/B/C)과 겹치지 않게 소문자(shelf 와 같음)
+export const GRASP_Z = TIP_Z;
+// 사람 앞쪽을 둘러싸는 반원: 손 앞 중심에서 로봇 쪽으로 펼친 여섯 점.
+export const HANDOVER_ARC = { center: [0.47, -0.05], radius: 0.08 };
+const SPOTS = [-90,-30,30,90].map(deg=>{
+  const a=deg*Math.PI/180;
+  return [HANDOVER_ARC.center[0]-HANDOVER_ARC.radius*Math.cos(a),HANDOVER_ARC.center[1]+HANDOVER_ARC.radius*Math.sin(a),TIP_Z];
+});
+const NAMES = { ko: ['가', '나', '다', '라', '마', '바', '사', '아', '자'], en: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] };   // 영어는 카드 이름(A/B/C)과 겹치지 않게 소문자(main·shelf 와 같음)
 export const SHOULDERS = [-1, 1].map((s) => [xT, s * (B.bideltoid / 2), zShoulder]);   // 견봉(어깨 끝) 위치
 export const REACH = B.armToWrist;
 
@@ -117,28 +324,46 @@ const BLOCK_H = BLADE, BLOCK_W = 0.08, BLOCK = [0.20, 0, 0];
 
 export default {
   id: 'C1',
+  goalChoiceCount: 1,
+  independentGoals: true,
   name: { ko: '칼 건네기', en: 'Knife hand-over' },
   intro: {
-    ko: '로봇이 칼꽂이에서 꺼낸 칼을 앉아 있는 사람에게 건넵니다. 사람 앞 다섯 곳에서 차례로 칼끝을 아래로 하고 손잡이를 내밉니다. 각 지점으로 내려가고 올라오는 직선은 모든 경로가 같고, 지점 사이를 옮기는 길만 다릅니다.',
-    en: 'The robot hands a knife, taken from a knife block, to a seated person. At five spots in front of the person, one after another, it holds out the handle with the tip pointing down. Going down to and up from each spot is the same straight line for every route; only the way between spots differs.',
+    ko: '로봇이 칼을 건네줍니다. 건넬 위치와 이동 방식을 골라 주세요.',
+    en: 'The robot hands over a knife. Choose the handover location and motion.',
   },
   robot: 'm0609',
   base: { surface: [2 * (xT - rT), 2 * (xT - rT)] },   // 받침이 놓인 탁자(m): 앞 끝이 사람 가슴 앞면(x = D − 가슴 두께/2). 폭은 같은 값(정사각, 화면용, 근거 없음): 건네는 곳(|y| 0.19m 이하)과 로봇이 들어가면 됨
   tool: TOOL,
   obstacles: {
     rods: [],
-    boxes: [{ min: [BLOCK[0] - BLOCK_W / 2, BLOCK[1] - BLOCK_W / 2, 0], max: [BLOCK[0] + BLOCK_W / 2, BLOCK[1] + BLOCK_W / 2, BLOCK_H], kind: 'knife_block', color: '#8a5a3c' }],
+    boxes: [],
   },
-  people: [{ parts }],
-  start: { pos: [BLOCK[0], BLOCK[1], BLOCK_H + 0.04], dir: [0, 0, -1] },
-  goals: SPOTS.map((y, k) => ({ id: `G${k + 1}`, name: { ko: NAMES.ko[k], en: NAMES.en[k] }, pos: [HAND_X, y, TIP_Z], dir: [0, 0, -1], approach: APPROACH })),
+  people: [{ parts: parts.map(part=>({...part,...Object.fromEntries(['a','b','c'].filter(key=>part[key]).map(key=>[key,[part[key][0],part[key][1]-0.05,part[key][2]]]))})) }],
+  // 출발: 칼을 수평(칼끝 +x)으로 든 채 그리퍼가 아래를 향한 자세(툴 축 = 연직 아래), 칼 손잡이 가운데가 손 앞 위 35cm.
+  // 목적지: 같은 그리퍼 아래 방향으로 탁자 위 1.2cm 에 칼을 눕혀 놓음(손잡이 21mm 아래 탁자와 1.5mm). 두 카드(scripts/build_c1_two_styles.mjs)가 이 값으로 만들어짐
+  start: { pos: [0.25, -0.05, 0.35], dir: [0, 0, -1] },
+  goals: SPOTS.map((pos, k) => ({ id: ['G1','G2','G3','G7'][k], name: { ko: NAMES.ko[k], en: NAMES.en[k] }, pos, dir: [0, 0, -1], approach: APPROACH })),
+  // 두 카드 설계(owner 결정: C1 은 목적지 하나 + 두 카드 이분 선택, scripts/analyze.py binary_choice). scripts/build_c1_two_styles.mjs 가 이 값만 읽어 C1.json 전체를 만든다.
+  //   direct-fast: 출발 → 목적지 직선(칼 수평 유지)으로 도착한 뒤 제자리에서 손목을 180° 돌려 손잡이를 사람 쪽으로(사람 팔 사이 빈 곳으로 돎)
+  //   lateral-horizontal: 바깥 한 점(사람 몸 옆, |y + 0.05| = bow)까지 원호 한 번(위로 솟지 않음) 뒤 탁자 높이로 옆에서 수평 직선 진입
+  twoStyles: {
+    seed: 31,                       // 출발 자세 역기구학 시작값을 고르는 난수(같은 값이면 같은 카드)
+    startCandidates: 20,            // 서로 다른 출발 자세(관절 0.3rad 이상 차이) 몇 개까지 시험
+    steps: 100, turnSteps: 50,      // 경로 점 수(옮기기), 손목 돌리기 점 수
+    maxJointStep: 0.35,             // 이웃 점 사이 관절 변화 한도(rad): 넘으면 다른 역기구학 가지로 튄 것
+    lateral: { bows: [0.34, 0.40, 0.46, 0.52], outerX: 0.20, join: 0.65, ctrlBackX: 0.06, ctrlZFrac: 0.45 },
+    timing: { slack: 1.15, lateralGapS: 1.5, lateralPeakFrac: 0.65, directMoveScale: 0.65 },
+  },
   practice: 'shelf',
   metrics: ['time_s', 'C1_blade_cm', 'C1_tip_approach_cms'],
   demo: ['start', 'G3'],   // 소개 화면: 칼꽂이에서 가운데 지점으로
   views: {
-    back: { pos: [-0.45, -0.85, 1.0], target: [0.42, 0, 0.12] },   // 경로가 크게 보이고 로봇·사람이 함께 들어오게(화면 비교 2026-11-07)
-    top: { pos: [0.45, 0, 2.6], target: [0.45, 0, 0.1] },
-    side: { pos: [0.45, -2.2, 0.75], target: [0.45, 0, 0.2] },
+    intro: { pos: [0.45, -1.45, 0.95], target: [0.42, -0.03, 0.16], zoom: 1.4 },
+    goalSelection: { pos: [0.45, -1.45, 0.95], target: [0.42, -0.03, 0.16], zoom: 1.4 },
+    handover: { pos: [1.47335, -0.73165, 0.55], target: [0.59596, -0.07197, 0.15], zoom: 1.1 },
+    back: { pos: [-0.7, -1.65, 1.05], target: [0.44, -0.02, 0.28], zoom: 1 },
+    top: { pos: [0.44, -0.03, 2.5], target: [0.44, -0.02, 0.2], zoom: 1 },
+    side: { pos: [0.44, -2.05, 0.72], target: [0.44, -0.02, 0.28], zoom: 1 },
   },
   // 경유점 격자(scripts/make_paths.mjs transfers): 반지름은 받침 가까이(물러났다 건네는 길, Lu et al. 2022 'constrained trajectory')부터 손 위를 지나
   // 가슴 앞까지, 높이는 손 위(공통 직선 끝 0.13m 근처)부터 머리 높이까지, 툴 기울기는 건넬 때와 같은 칼끝 아래(90°)부터 사람 쪽(20°, shelf 값)까지.
