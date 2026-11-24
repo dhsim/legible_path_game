@@ -278,14 +278,6 @@ body.route-review-mode .final-survey { padding-top: 18px; }
 body.route-review-mode .survey-description { margin-bottom: 12px; }
 body.route-review-mode .card { margin-bottom: 24px; cursor: default; }
 body.route-review-mode > #view { display: none; }
-.route-replay-dialog { width: min(920px,calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 16px; overflow: auto; background: var(--bg); color: var(--ink); box-shadow: 0 18px 60px #1f243050; }
-.route-replay-dialog::backdrop { background: #18232f88; backdrop-filter: blur(3px); }
-.route-replay-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; background: #fff; }
-.route-replay-header h2 { margin: 0; font-size: 16px; line-height: 1.4; }
-.route-replay-header button { flex-shrink: 0; min-height: 44px; margin: 0; padding: 8px 12px; font-size: 14px; }
-body .route-replay-dialog #view { display: block; position: relative; top: auto; height: min(58dvh,540px); min-height: 220px; max-height: none; width: 100%; }
-.route-replay-footer { padding: 12px 16px; }
-.route-replay-footer button { width: 100%; min-height: 46px; margin: 0; background: #edf4fc; border-color: #bdcfe3; color: #315c85; }
 body.route-review-preview > #view { display: block; position: relative; height: 38dvh; min-height: 240px; max-height: 360px; }
 .rank-select-list { display: grid; gap: 10px; }
 .rank-select-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 62px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 14px; font-weight: 400; }

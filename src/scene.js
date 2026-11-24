@@ -236,14 +236,6 @@ export function createScene(container, data, opts = {}) {
     }
     const points = cards.flatMap(c => c.q.map(q => toolTip(q, pathTcp)));
     if (!points.length) return;
-    const horizontalHandover=data.id==='C1'&&data.tool.path_tcp;
-    if(horizontalHandover){
-      for(const person of data.people){
-        const head=person.parts.find(p=>p.c);
-        if(head){points.push([head.c[0]+head.r,head.c[1],head.c[2]+head.r],[head.c[0],head.c[1]-.24,.30],[head.c[0],head.c[1]+.24,.30]);}
-      }
-      points.push([.15,0,.15]);
-    }
     const lo = [0, 1, 2].map(i => Math.min(...points.map(p => p[i])));
     const hi = [0, 1, 2].map(i => Math.max(...points.map(p => p[i])));
     const target = lo.map((v, i) => (v + hi[i]) / 2);
@@ -264,7 +256,6 @@ export function createScene(container, data, opts = {}) {
     let best=null;
     const rightExcursion=cards.some(c=>c.design_intent==='right-excursion-return');
     for(const yaw of [-160,-125,-90,-55,-20,20,55,90,125,160])for(const elevation of [30,45,60,75]){
-      if(horizontalHandover&&elevation>45)continue;
       if(rightExcursion&&yaw!==20)continue; // Keep the requested excursion on screen-right.
       const a=yaw*Math.PI/180,e=elevation*Math.PI/180;
       const pos=target.map((v,i)=>v+[Math.cos(a)*Math.cos(e),Math.sin(a)*Math.cos(e),Math.sin(e)][i]*distance);
@@ -426,7 +417,7 @@ export function createScene(container, data, opts = {}) {
     bounds = new THREE.Box3().setFromObject(model);
     const center = bounds.getCenter(new THREE.Vector3());
     model.position.set(asset.center[0] - center.x, asset.center[1] - center.y, asset.center[2] - center.z);
-    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    shade(model);
     const payload = new THREE.Group();
     payload.add(model);
     // 컵은 그리퍼 안쪽에 파묻혀 보이지 않도록 손끝 방향으로 조금 내민다.
@@ -490,7 +481,7 @@ export function createScene(container, data, opts = {}) {
       const targetX = (torso.a[0] + torso.b[0]) / 2, targetY = (torso.a[1] + torso.b[1]) / 2;
       const center = bounds.getCenter(new THREE.Vector3());
       figure.position.set(targetX - center.x, targetY - center.y, floorZ - 0.32 - bounds.min.z);
-      figure.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      shade(figure);
       root.add(figure);
     });
     collisionPeople.visible = false;
@@ -510,6 +501,7 @@ export function createScene(container, data, opts = {}) {
 
   // 목적지: 점, 이름, 칸으로 들어가는 방향(모든 후보가 같은 진입 직선)
   const goalMeshes = new Map();
+  const goalCenter = [0, 1].map(k => data.goals.reduce((s, item) => s + item.pos[k], 0) / data.goals.length);
   for (const g of data.goals) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.022, 20, 16), new THREE.MeshStandardMaterial({ color: '#8a94a6' }));
     m.position.set(...g.pos); if (data.id !== 'C4') root.add(m);
@@ -522,9 +514,8 @@ export function createScene(container, data, opts = {}) {
       m.position.z = 0.022;
       lane.visible = false;
       tag.position.z = 0.065;
-      const center = [0, 1].map(k => data.goals.reduce((s, item) => s + item.pos[k], 0) / data.goals.length);
-      tag.position.x = center[0] + (g.pos[0] - center[0]) * 2.4;
-      tag.position.y = center[1] + (g.pos[1] - center[1]) * 2.4;
+      tag.position.x = goalCenter[0] + (g.pos[0] - goalCenter[0]) * 2.4;
+      tag.position.y = goalCenter[1] + (g.pos[1] - goalCenter[1]) * 2.4;
     }
     goalMeshes.set(g.id, { mesh: m, lane, tag, g });
   }

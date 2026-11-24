@@ -35,7 +35,8 @@ from power_sim import fit, holm   # 조건부 로짓(사람 단위 robust 표준
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = ROOT / 'public/data/tasks'
-N_SURVEY = 6   # 답을 고르는 설문 문항 수(path_reason, order_reason, look_at, clarity, security, frustration). 자유 응답은 뺌
+N_SURVEY = 6   # 1.3 설문 문항 수(path_reason, order_reason, look_at, clarity, security, frustration). 자유 응답은 뺌
+N_FINAL = 3    # 1.4 마지막 화면 문항 수(clarity, security, frustration). 경로 다시 보기 답은 구간마다 따로 있음
 LIKERT = ['clarity', 'security', 'frustration']
 csv.field_size_limit(10 ** 8)
 
@@ -162,12 +163,15 @@ def exclude(docs, version):
 def flags(d):
     segs = [s for t in d['tasks'] for s in t['segments']]
     out = []
-    if d['timestamps']['survey_submit'] - d['timestamps']['survey_shown'] < 2000 * N_SURVEY:
+    # 1.4 의 survey_shown 은 첫 작업의 경로 다시 보기 때 찍혀 두 번째 작업 시간까지 들어간다. 다시 보기 답이 있으면 마지막 화면(마지막 다시 보기 제출 → 설문 제출)만 잰다
+    reviewed = [r['t_submit'] for r in (d.get('survey') or {}).get('route_reviews') or [] if r.get('t_submit')]
+    shown, n_items = (max(reviewed), N_FINAL) if reviewed else (d['timestamps']['survey_shown'], N_SURVEY)
+    if d['timestamps']['survey_submit'] - shown < 2000 * n_items:
         out.append('fast_survey')
     if segs and np.mean([s['decision_ms'] < 1000 for s in segs]) >= 0.8:
         out.append('fast_segments')
     picked = [next(x['pos'] for x in s['shown'] if x['cand_id'] == s['chosen']) for s in segs if len(s['shown']) >= 3]
-    if len(picked) > 1 and len(set(picked)) == 1:
+    if len(picked) >= 3 and len(set(picked)) == 1:   # 카드 3장 선택이 2번(1.4 C4)뿐이면 우연히 같은 자리가 1/3 이라 세지 않는다
         out.append('same_position')
     if (d.get('ati') or {}).get('attn_pass') is False:   # 1.4 로봇 기대 문항 판(robot_trust)에는 지시 응답 문항이 없음
         out.append('attention_fail')
@@ -259,7 +263,8 @@ def rq2(rows, tk, docs):
     n_said = Counter(s for s in said)
     fitted = None
     if tk['identifiable']:
-        X = [np.column_stack([z(r, tk)] + [z(r, tk)[:, k] * (s == key) for k, key in enumerate(tk['keys'])]) for r, s in zip(rows, said)]
+        Z = [z(r, tk) for r in rows]
+        X = [np.column_stack([zr] + [zr[:, k] * (s == key) for k, key in enumerate(tk['keys'])]) for zr, s in zip(Z, said)]
         fitted = logit(rows, X)
     k0 = len(tk['keys'])
     return [dict(key=key, n_said=n_said.get(key, 0), beta=None if fitted is None else fitted[0][k0 + k], p=None if fitted is None else fitted[2][k0 + k])
@@ -321,15 +326,19 @@ def rq4(rows, d):
         return None
     deliver = d.get('deliver'); items = picks_of(d)
     hit = n = chance = 0
-    for pid in sorted({r['pid'] for r in rows}):
+    by_pid = {}
+    for r in rows:
+        by_pid.setdefault(r['pid'], []).append(r)
+    fastest = {k: min(c['time_s'] for c in e['cards']) for k, e in d['segments'].items() if e.get('cards')}
+    for pid in sorted(by_pid):
         visited = set()
-        for r in (r for r in rows if r['pid'] == pid):
+        for r in by_pid[pid]:
             s = r['seg']
             if s['to'] == deliver:
                 continue
             left = [g for g in items if g not in visited]
             if len(left) > 1:
-                cost = {g: min(c['time_s'] for c in d['segments'][f"{s['from']}>{g}"]['cards']) for g in left if f"{s['from']}>{g}" in d['segments']}
+                cost = {g: fastest[f"{s['from']}>{g}"] for g in left if f"{s['from']}>{g}" in fastest}
                 best = min(cost.values()); near = [g for g in cost if cost[g] == best]   # 같은 최소 시간이면 모두 가장 가까운 곳
                 n += 1; hit += s['to'] in near; chance += len(near) / len(cost)
             visited.add(s['to'])
@@ -527,6 +536,12 @@ def selftest():
     assert all(0 <= x['ci95'][0] <= x['share'] <= x['ci95'][1] <= 1 for x in [bc['all'], *bc['per_goal'].values()] if x['n'])
     assert res['order']['C4'] is None and res['order']['C1']['n'] == 150, res['order']
     assert res['tasks']['C1']['rq2'][0]['n_said'] == 75 and len(res['robot_trust']) == 6
+    # 1.4 fast_survey: only the final page counts (from the last route review submit); two 3-card choices never make same_position
+    t0 = 1.7e12
+    seg = lambda pos: dict(decision_ms=5000, chosen='a', shown=[dict(cand_id='a', pos=pos), dict(cand_id='b', pos=1 - pos), dict(cand_id='c', pos=2)])
+    base = dict(tasks=[dict(segments=[seg(0), seg(0)])], timestamps={'survey_shown': t0, 'survey_submit': t0 + 60000})
+    assert flags({**base, 'survey': {'route_reviews': [dict(t_submit=t0 + 58000)]}}) == ['fast_survey']
+    assert flags({**base, 'survey': {'route_reviews': [dict(t_submit=t0 + 30000)]}}) == []
     md = report(res, T)
     assert '환자의 복약 돕기 · 컵 받침' in md and 'Helping a patient take medicine · cup coaster' in md, md[:400]
     with tempfile.TemporaryDirectory() as tmp:
