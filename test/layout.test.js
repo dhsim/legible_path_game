@@ -29,3 +29,11 @@ test('목적지 고르기 화면은 상태 줄 자리를 미리 잡아 둠', () 
   assert.match(css, /\.goal-status \{[^}]*min-height: 3\.2em/);
   assert.match(main, /<div class="goal-status"><p id="picked"><\/p><p id="err" class="error"><\/p><\/div>\s*<button class="primary" id="go" disabled>/);
 });
+
+// 조작 연습(연습 1/2)의 다음 버튼은 회전·확대 완료와 상관없이 바로 누를 수 있어야 함
+// (카카오톡 인앱 브라우저 등에서 핀치 확대가 동작하지 않아도 참가자가 막히지 않게)
+test('조작 연습 다음 버튼은 회전·확대 완료 여부와 상관없이 활성화됨', () => {
+  const main = read('../src/main.js');
+  assert.match(main, /<button class="primary" id="controlNext">\$\{esc\(L\.controlsNext\)\}<\/button>/);
+  assert.doesNotMatch(main, /\$\('controlNext'\)\.disabled/);
+});
