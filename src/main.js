@@ -579,8 +579,9 @@ function practice() {
   });
 }
 
-// 경로 후보를 고르기 전에 3D 화면 회전과 확대·축소를 각각 직접 해 보게 한다.
-// 고정 시점 버튼은 완료 조건에 포함하지 않고 OrbitControls가 보고한 실제 카메라 변화만 사용한다.
+// 경로 후보를 고르기 전에 3D 화면 회전과 확대·축소를 연습하게 한다.
+// 다음 버튼은 처음부터 활성화해 둔다(카카오톡 인앱 브라우저 등에서 핀치 확대가 안 될 수 있음).
+// 체크리스트는 OrbitControls가 보고한 실제 카메라 변화로만 '완료'를 표시하고, 고정 시점 버튼은 포함하지 않는다.
 function controlPractice() {
   document.body.classList.remove('prestudy');
   document.body.classList.add('practice-mode');
@@ -595,13 +596,12 @@ function controlPractice() {
       <div id="controlRotate"><span class="control-icon">↔</span><div><b>${esc(L.controlsRotate)}</b><p>${esc(L.controlsRotateHelp)}</p></div><em>${esc(L.controlsWaiting)}</em></div>
       <div id="controlZoom"><span class="control-icon">＋−</span><div><b>${esc(L.controlsZoom)}</b><p>${esc(L.controlsZoomHelp)}</p></div><em>${esc(L.controlsWaiting)}</em></div>
     </div>
-    <button class="primary" id="controlNext" disabled>${esc(L.controlsNext)}</button>`;
+    <button class="primary" id="controlNext">${esc(L.controlsNext)}</button>`;
   const mark = (key) => {
     if (done[key]) return;
     done[key] = true;
     const el = $(key === 'rotate' ? 'controlRotate' : 'controlZoom');
     el.classList.add('done'); el.querySelector('em').textContent = `✓ ${L.controlsDone}`;
-    $('controlNext').disabled = !(done.rotate && done.zoom);
   };
   controlAction = (type) => {
     if (type === 'rotate') mark('rotate');
