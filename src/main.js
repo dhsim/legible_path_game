@@ -155,7 +155,7 @@ const saveDraft = (stage) => {
   try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ study_version: STUDY_VERSION, tasks_key: TASK_IDS.join(','), stage, state: S, timing: timer.snapshot(), saved_at: now() })); } catch (e) { console.warn('draft not saved', e); }
 };
 const clearDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch {} };
-const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', exp_other: 'robot_exp_kind', months: 'robot_exp_months', months_na: 'robot_exp_months', privacy_consent: 'privacy_consent', freq: 'robot_use_freq', consent: 'consent', free: 'free_text' };
+const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', exp_other: 'robot_exp_kind', months: 'robot_exp_months', months_na: 'robot_exp_months', privacy_consent: 'privacy_consent', freq: 'robot_use_freq', phone: 'phone', consent: 'consent', free: 'free_text' };
 const onAnswer = (ev) => { const el = ev.target, q = Q_OF[el.id] || ((el.type === 'radio' || el.type === 'checkbox') && el.name ? el.name.replace(/^ck_/, '') : null); if (q) timer.answer(q); };
 panel.addEventListener('input', onAnswer);
 panel.addEventListener('change', (ev) => { if (ev.target.type === 'radio' || ev.target.type === 'checkbox' || ev.target.tagName === 'SELECT') onAnswer(ev); });
@@ -250,7 +250,7 @@ async function registerStart(body) {
 }
 let assignP = Promise.resolve(null);
 
-const PROFILE = ['age', 'major', 'academic', 'months', 'freq'], CHECKS = ['consent', 'privacy_consent'];
+const PROFILE = ['age', 'major', 'academic', 'months', 'freq', 'phone'], CHECKS = ['consent', 'privacy_consent'];
 function intro() {
   timer.start('intro');
   document.body.classList.add('prestudy');
@@ -285,7 +285,7 @@ function intro() {
 
 function seedTester(completeTrust = false) {
   const t2 = now(), t1 = t2 - 1, t0 = t2 - 2;
-  Object.assign(S, { age_range: NO_ANSWER, major: NO_ANSWER, academic_status: NO_ANSWER, robot_exp_kind: ['없음'], robot_exp_other: '', robot_exp_months: 0, robot_use_freq: NO_ANSWER,
+  Object.assign(S, { age_range: NO_ANSWER, major: NO_ANSWER, academic_status: NO_ANSWER, robot_exp_kind: ['없음'], robot_exp_other: '', robot_exp_months: 0, robot_use_freq: NO_ANSWER, phone: '',
     consent: true, privacy_consent: true, viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 } });
   S.timestamps.start = t0;
   timer.end('intro', t0);
@@ -330,7 +330,7 @@ function profile() {
   document.body.classList.add('prestudy');
   panel.className = 'profile-screen';
   window.scrollTo(0, 0);
-  const savedProfile = { age: S.age_range, major: S.major, academic: S.academic_status, months: S.robot_exp_months, freq: S.robot_use_freq };
+  const savedProfile = { age: S.age_range, major: S.major, academic: S.academic_status, months: S.robot_exp_months, freq: S.robot_use_freq, phone: S.phone };
   const keep = PROFILE.map((id) => $(id)?.value ?? savedProfile[id] ?? ''), checked = CHECKS.map((id) => $(id)?.checked ?? true);
   // 동의에 필요한 안내(목적, 자발 참여, 이름·연락처 쓰지 않기)는 그대로 보이고, 저장 항목 전체 목록만 접는다(휴대폰 첫 화면 글이 길다는 팀 의견 2026-11-03)
   panel.innerHTML = `
@@ -340,6 +340,8 @@ function profile() {
     <label for="major">${L.major}</label><select id="major">${options(MAJORS)}</select>
     <fieldset id="exp_kind"><legend>${lang === 'ko' ? `<span class="robot-context">로봇으로</span> 해본 활동을 모두 골라주세요` : esc(L.expKind)}</legend>${ROBOT_EXPERIENCE_KINDS.map((x) => `<label class="choice"><input type="checkbox" name="robot_exp_kind" value="${esc(x)}"> ${esc(opt(x))}</label>`).join('')}<input id="exp_other" type="text" maxlength="100" placeholder="${esc(L.expOther)}" hidden disabled></fieldset>
     <div class="profile-row profile-details-row"><div><label for="months">${L.months}<span class="label-hint">${L.monthsHint}</span></label><div class="years"><input id="months" type="number" inputmode="numeric" min="0" max="${ROBOT_MONTHS_MAX}" step="1" placeholder="${L.monthsExample}"><span>${L.monthsUnit}</span></div></div><div><label for="freq">${L.freq}</label><select id="freq">${options(ROBOT_USE_FREQ)}</select></div></div>
+    <label for="phone">${L.phone}<span class="label-hint">${L.phoneHint}</span></label>
+    <input id="phone" type="tel" inputmode="tel" maxlength="40" autocomplete="tel" placeholder="${esc(L.phonePlaceholder)}">
     <input type="hidden" id="consent" checked><input type="hidden" id="privacy_consent" checked>
     <p id="err" class="error"></p><div class="form-actions"><button id="back">${L.back}</button><button class="primary" id="go">${L.next}</button></div>`;
   PROFILE.forEach((id, k) => { $(id).value = keep[k]; });
@@ -354,7 +356,7 @@ function profile() {
     Object.assign(S,{age_range:$('age').value,major:$('major').value,academic_status:$('academic').value,
       major_other:$('major_other').value,academic_other:$('academic_other').value,
       robot_exp_kind:[...panel.querySelectorAll('input[name="robot_exp_kind"]:checked')].map(x=>x.value),robot_exp_other:$('exp_other').value.trim(),
-      robot_exp_months:$('months').value===''?undefined:$('months').valueAsNumber,robot_use_freq:$('freq').value});
+      robot_exp_months:$('months').value===''?undefined:$('months').valueAsNumber,robot_use_freq:$('freq').value,phone:$('phone').value.trim()});
     saveDraft('profile');
   };
   panel.oninput=captureProfile;panel.onchange=captureProfile;
@@ -397,7 +399,7 @@ function profile() {
     if (!isMonths(months)) { $('err').textContent = L.errMonths(ROBOT_MONTHS_MAX); return; }
     if (!$('consent').checked || !$('privacy_consent').checked) { $('err').textContent = L.errConsent; return; }
     Object.assign(S, { age_range: $('age').value, major: $('major').value, academic_status: $('academic').value, robot_exp_kind: expKinds, robot_exp_other: expOther, robot_exp_months: months,
-      robot_use_freq: $('freq').value, consent: true, privacy_consent: true,
+      robot_use_freq: $('freq').value, phone: $('phone').value.trim(), consent: true, privacy_consent: true,
       viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight), dpr: window.devicePixelRatio || 1 } });
     S.timestamps.start = now();
     timer.end('intro', S.timestamps.start);

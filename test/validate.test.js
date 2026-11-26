@@ -126,6 +126,22 @@ const has = (p, s) => validateSubmission(p, datas).some((m) => m.includes(s));
 
 test('정상 응답은 통과', () => assert.deepEqual(validateSubmission(good(), datas), []));
 
+test('선택 전화번호는 비우거나 생략할 수 있고, 있으면 앞뒤 공백을 떼어 저장하며 형식이 아니면 거부한다', () => {
+  const p = good();
+  assert.deepEqual(validateSubmission(p, datas), []);
+  assert.equal(pickSubmission(p).phone, '');
+  p.phone = '';
+  assert.deepEqual(validateSubmission(p, datas), []);
+  assert.equal(pickSubmission(p).phone, '');
+  p.phone = '  010-1234-5678  ';
+  assert.deepEqual(validateSubmission(p, datas), []);
+  assert.equal(pickSubmission(p).phone, '010-1234-5678');
+  p.phone = 'x'.repeat(41);
+  assert.ok(validateSubmission(p, datas).includes('phone invalid'));
+  p.phone = 1012345678;
+  assert.ok(validateSubmission(p, datas).includes('phone invalid'));
+});
+
 test('복구한 로봇 성향 6문항: 기존 ATI 없이 검사·저장이 가능하고 누락된 문항은 거부', () => {
   const p=good();
   p.robot_trust={rt_01:4,rt_02:2,rt_03:5,rt_04:4,rt_05:3,rt_06:null,t_shown:T-9900,t_submit:T-9500};
