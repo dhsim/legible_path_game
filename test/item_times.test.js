@@ -26,6 +26,13 @@ test('기록기: 질문마다 처음 답, 마지막 답, 화면이 열린 뒤 �
   assert.deepEqual(tm.snapshot().q_times.clarity, { t_first: T + 1200, t_last: T + 2000, ms: 2000 });
 });
 
+test('기록기: 검사 목록에 없는 질문(전화번호, 옛 임시 저장분)은 내보내지 않아 제출이 막히지 않음', () => {
+  const c = clock(), tm = createItemTimer(c.now);
+  tm.restore({ q_times: { phone: { t_first: T, t_last: T } } });
+  tm.start('intro'); tm.answer('age_range'); tm.answer('phone');
+  assert.deepEqual(Object.keys(tm.snapshot().q_times), ['age_range']);
+});
+
 const full = (goals) => ({
   item_times: itemNames(goals).map((item, k) => ({ item, t_start: T + k * 1000, t_end: T + k * 1000 + 900, ms: 900 })),
   q_times: { age_range: { t_first: T + 10, t_last: T + 20, ms: 20 } },
