@@ -102,6 +102,10 @@ test('제출: submissions 탭에 한 행, 열 수는 머리글과 같고 payload
     assert.deepEqual(['ati_01', 'ati_03', 'attn_01', 'attn_pass', 'ati_mean', 'ptt_01', 'ptt_03', 'ptt_mean'].map((k) => row[H.indexOf(k)]), [6, 1, 3, false, 6, 2, '', '']);
     assert.ok(!H.includes('nickname'));
     assert.deepEqual(JSON.parse(row[H.indexOf('payload_1')] + row[H.indexOf('payload_2')]), pickSubmission(p));
+    assert.equal(H.at(-1), 'phone');
+    assert.equal(H.length, 285);
+    assert.equal(H.indexOf('payload_2'), 283);
+    assert.equal(row[H.indexOf('phone')], '');
     assert.match(row[H.indexOf('payload_hash')], /^[0-9a-f]{64}$/);
   });
 });
@@ -202,7 +206,7 @@ test('가장 큰 응답도 요청 한도와 시트 두 칸 안에 들어감', (t
   const longest = (xs) => xs.reduce((a, b) => (Buffer.byteLength(b) > Buffer.byteLength(a) ? b : a));
   const scale = (keys, t) => ({ ...Object.fromEntries(keys.map((k) => [k, null])), t_shown: t + 0.123, t_submit: t + 1.123 });
   const p = { submission_id: id64('s'), browser_id: id64('b'), session_id: id64('e'), age_range: longest(AGE_RANGES), major: longest(MAJORS), academic_status: longest(ACADEMIC_STATUS),
-    major_other: '가'.repeat(100), academic_other: '가'.repeat(100),
+    major_other: '가'.repeat(100), academic_other: '가'.repeat(100), phone: '0'.repeat(40),
     robot_exp_kind: ROBOT_EXPERIENCE_KINDS.filter((k) => !['없음', '답하지 않음'].includes(k)), robot_exp_other: '가'.repeat(100), robot_exp_months: ROBOT_MONTHS_MAX, robot_use_freq: longest(ROBOT_USE_FREQ),
     robot_trust: { instrument: ROBOT_TRUST.version, ...Object.fromEntries(ROBOT_TRUST.items.map((i) => [i.key, 5])), t_shown: TT - 9 + 0.123, t_submit: TT - 8 + 0.123 }, consent: true, privacy_consent: true,
     condition: 'numbers_shown', lang: 'ko', study_version: 'x'.repeat(32), is_test: false, is_pilot: false, src: 'friend', viewport: { w: 10000, h: 10000, dpr: 2.625 },

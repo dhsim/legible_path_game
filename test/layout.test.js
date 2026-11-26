@@ -37,3 +37,21 @@ test('조작 연습 다음 버튼은 회전·확대 완료 여부와 상관없�
   assert.match(main, /<button class="primary" id="controlNext">\$\{esc\(L\.controlsNext\)\}<\/button>/);
   assert.doesNotMatch(main, /\$\('controlNext'\)\.disabled/);
 });
+
+// 기본 정보 화면의 전화번호는 선택 입력이며, 경품 전송용이고 비워 두어도 된다
+test('기본 정보 화면에 선택 전화번호 칸과 경품 전송 안내가 있다', () => {
+  const main = read('../src/main.js');
+  assert.match(main, /id="phone"/);
+  assert.match(main, /type="tel"/);
+  assert.match(main, /maxlength="40"/);
+  assert.match(main, /\$\{L\.phoneHint\}/);
+  assert.equal(STR.ko.phone, '전화번호 (선택)');
+  assert.match(STR.ko.phoneHint, /경품 전송/);
+  assert.match(STR.ko.phoneHint, /미작성하셔도 됩니다/);
+  assert.equal(STR.en.phone, 'Phone number (optional)');
+  assert.match(STR.en.phoneHint, /prize/);
+  assert.match(STR.ko.note, /경품 추첨용 전화번호는 원하실 때만 선택 입력/);
+  assert.match(STR.ko.privacyDetails, /선택 입력한 전화번호는 경품 전달에만 사용하며, 전달 후 삭제합니다/);
+  assert.match(STR.en.privacyDetails, /used only to deliver the prize and is deleted afterward/);
+});
+
