@@ -155,7 +155,7 @@ const saveDraft = (stage) => {
   try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ study_version: STUDY_VERSION, tasks_key: TASK_IDS.join(','), stage, state: S, timing: timer.snapshot(), saved_at: now() })); } catch (e) { console.warn('draft not saved', e); }
 };
 const clearDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch {} };
-const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', exp_other: 'robot_exp_kind', months: 'robot_exp_months', months_na: 'robot_exp_months', privacy_consent: 'privacy_consent', freq: 'robot_use_freq', phone: 'phone', consent: 'consent', free: 'free_text' };
+const Q_OF = { age: 'age_range', major: 'major', academic: 'academic_status', exp_other: 'robot_exp_kind', months: 'robot_exp_months', months_na: 'robot_exp_months', privacy_consent: 'privacy_consent', freq: 'robot_use_freq', consent: 'consent', free: 'free_text' };
 const onAnswer = (ev) => { const el = ev.target, q = Q_OF[el.id] || ((el.type === 'radio' || el.type === 'checkbox') && el.name ? el.name.replace(/^ck_/, '') : null); if (q) timer.answer(q); };
 panel.addEventListener('input', onAnswer);
 panel.addEventListener('change', (ev) => { if (ev.target.type === 'radio' || ev.target.type === 'checkbox' || ev.target.tagName === 'SELECT') onAnswer(ev); });
